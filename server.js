@@ -48,6 +48,7 @@ if (!/^[0-9a-f]{8,32}$/.test(TOKEN)) {
 }
 const CONN = { tcp8443: 0, tcp8445: 0, http: 0, lastIp: '' };
 let QR_DATA = '';
+let QR_FOR = '';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -182,6 +183,15 @@ function resolvePublic(urlPath) {
   return full;
 }
 
+function currentPublicUrl() {
+  try {
+    const f = path.join(ROOT, 'public-url.txt');
+    const u = fs.readFileSync(f, 'utf8').trim();
+    if (/^https?:\/\//.test(u)) return u;
+  } catch (_) {}
+  return PUBLIC_URL || (PUBLIC_IP ? `http://${PUBLIC_IP}:${PUBLIC_PORT}` : '');
+}
+
 function infoPayload() {
   const ips = lanIps();
   const host = ips[0] || 'localhost';
@@ -197,8 +207,7 @@ function infoPayload() {
     allUrls: ips.map((ip) => `http://${ip}:${COMPAT_PORT}/#t=${TOKEN}`),
     compatUrl6: lanV6()[0] ? `http://[${lanV6()[0]}]:${COMPAT_PORT}/#t=${TOKEN}` : '',
     publicIp: PUBLIC_IP,
-    publicUrl: PUBLIC_URL ? PUBLIC_URL.replace(/\/+$/, '') + '/#t=' + TOKEN
-      : (PUBLIC_IP ? `http://${PUBLIC_IP}:${PUBLIC_PORT}/#t=${TOKEN}` : ''),
+    publicUrl: (currentPublicUrl() ? currentPublicUrl().replace(/\/+$/, '') + '/#t=' + TOKEN : ''),
     pingUrl: `http://${host}:${COMPAT_PORT}/ping`,
     localViewerUrl: `https://localhost:${HTTPS_PORT}/#t=${TOKEN}`,
     httpPort: HTTP_PORT,
@@ -305,6 +314,9 @@ function isMobileUa(ua) {
 
 function attachSignal(wss) {
   wss.on('connection', (ws, req) => {
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
+    ws.on('error', () => {});
     const u = new URL(req.url, 'http://x');
     const role = u.searchParams.get('role');
     const token = u.searchParams.get('token');
@@ -401,6 +413,30 @@ function attachSignal(wss) {
     });
   });
 }
+
+/* ---------------------------------------------------------------- 心跳 */
+
+setInterval(async () => {
+  const u = currentPublicUrl();
+  if (u && u !== QR_FOR) {
+    try {
+      QR_DATA = await QRCode.toDataURL(u.replace(/\/+$/, '') + '/#t=' + TOKEN, { margin: 1, width: 420, errorCorrectionLevel: 'M' });
+      QR_FOR = u;
+    } catch (_) {}
+  }
+}, 4000).unref();
+
+setInterval(() => {
+  const all = [];
+  if (state.sender) all.push(state.sender);
+  for (const v of state.viewers.values()) all.push(v);
+  for (const ws of all) {
+    if (ws.readyState !== 1) continue;
+    if (ws.isAlive === false) { try { ws.terminate(); } catch (_) {} continue; }
+    ws.isAlive = false;
+    try { ws.ping(); } catch (_) {}
+  }
+}, 25000).unref();
 
 /* ---------------------------------------------------------------- main */
 

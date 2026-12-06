@@ -108,8 +108,8 @@ function serveoArgs(withName) {
     '-o', 'ExitOnForwardFailure=yes',
   ];
   if (fs.existsSync(KEY)) args.push('-i', KEY);
-  args.push('-R', '80:localhost:8445');
-  args.push(withName ? machine.name + '@serveo.net' : 'serveo.net');
+  args.push('-R', (withName ? machine.name + ':80' : '80') + ':localhost:8445');
+  args.push('serveo.net');
   return args;
 }
 
@@ -163,7 +163,7 @@ function viaCloudflare() {
 }
 
 async function openTunnel() {
-  if (process.env.SH_TUNNEL === 'cf') {
+  if (fs.existsSync(CF) || process.env.SH_TUNNEL === 'cf') {
     const u = await viaCloudflare();
     if (u) return u;
     if (tunnel) { try { tunnel.kill(); } catch (_) {} }
@@ -241,12 +241,7 @@ async function watchTunnel() {
     publicUrl = again;
     saveUrl(again);
     log('公网通道已重建：' + again);
-    try { if (server && !server.killed) server.kill(); } catch (_) {}
-    restarting = true;
-    await new Promise((r) => setTimeout(r, 800));
-    startServer({ SH_PUBLIC_URL: again });
-    restarting = false;
-    log('服务已重启，操作台按 F5 刷新即可看到新链接');
+    log('（服务没有重启，观众和操作台会在大约 2 秒内自动用上新地址）');
   }
 }
 

@@ -843,10 +843,10 @@
     if (document.hidden) return;
     if (video.srcObject) tryPlay();
     // 切回前台后 4 秒画面还没动，说明连接已经废了，直接重载
-    const before = frameCount;
+    // 先静默重连一次，不整页刷新
     setTimeout(() => {
-      if (!document.hidden && frameCount === before) location.reload();
-    }, 4000);
+      if (!document.hidden && ws && ws.readyState !== 1) connect();
+    }, 1200);
   });
 
   window.__sh = {

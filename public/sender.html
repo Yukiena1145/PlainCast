@@ -220,9 +220,21 @@
     setInterval(refreshConn, 2000);
   }
 
+  let lastPublicUrl = '';
+
+  function syncPublicUrl(info) {
+    if (!info.publicUrl) return;
+    if (info.publicUrl === lastPublicUrl) return;
+    lastPublicUrl = info.publicUrl;
+    $('#url').value = info.publicUrl;
+    if (info.qr) { $('#qr').src = info.qr; $('#qr').hidden = false; }
+    log('公网地址已更新：' + info.publicUrl);
+  }
+
   async function refreshConn() {
     try {
       const info = await (await fetch('/api/info')).json();
+      syncPublicUrl(info);
       if (!info.conn) return;
       const c = info.conn;
       const total = c.tcp8443 + c.tcp8445;
@@ -652,10 +664,7 @@
   }
 
   function restartPump() {
-    if (relayTimer) {
-      clearInterval(relayTimer);
-      relayTimer = null;
-    }
+    relayTimer = null;
     if (relayRunning) startRelayPump();
   }
 
@@ -753,17 +762,34 @@
     if (relayVideo.paused) relayVideo.play().catch(() => {});
   }
 
+  let relayWorker = null;
+  let lastPumpAt = 0;
+
+  // 用 Worker 打拍子：标签页切到后台时，普通 setInterval 会被限流到 1 次/秒，
+  // 而 Worker 里的定时器不受影响，靠它 postMessage 唤醒主线程继续出帧。
   function startRelayPump() {
     relayRunning = true;
     if (relayTimer) return;
-    const fn = relayTransport === 'h264' ? h264Pump : imagePump;
-    relayTimer = setInterval(fn, Math.max(4, Math.floor(1000 / Math.max(1, RELAY.fps))));
+    relayTimer = true;
+    if (relayWorker) return;
+
+    const src = 'setInterval(function(){postMessage(1)},16);';
+    relayWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    relayWorker.onmessage = () => {
+      if (!relayRunning) return;
+      const now = performance.now();
+      const interval = Math.max(4, Math.floor(1000 / Math.max(1, RELAY.fps)));
+      if (now - lastPumpAt < interval - 1) return;
+      lastPumpAt = now;
+      if (relayTransport === 'h264') h264Pump();
+      else imagePump();
+    };
   }
 
   function stopRelayPump() {
     relayRunning = false;
-    if (relayTimer) clearInterval(relayTimer);
     relayTimer = null;
+    if (relayWorker) { try { relayWorker.terminate(); } catch (_) {} relayWorker = null; }
     relayBusy = false;
     if (relayVideo) { try { relayVideo.srcObject = null; } catch (_) {} }
     if (videoEncoder && videoEncoder.state !== 'closed') {

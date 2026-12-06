@@ -8,6 +8,8 @@
 - 观看端：任何设备的浏览器，打开网址即可
 - 传输：优先 P2P 直连，连不上自动切中继（H.264 over WebSocket）
 
+![操作台](docs/screenshot-console.png)
+
 ## 特性
 
 | | |

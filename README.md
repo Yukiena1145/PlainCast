@@ -8,6 +8,8 @@ Share your screen with anyone — they open a link and watch. **No client app fo
 
 [中文说明](README.zh-CN.md) · English
 
+![Console](docs/screenshot-console.png)
+
 ## Features
 
 | | |

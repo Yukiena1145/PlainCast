@@ -1,0 +1,30 @@
+name: Feature request
+description: 提一个新功能 / Suggest a feature
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你想解决什么问题
+      description: 先说场景，再说方案。例如「我在教室共享，学生 30 个人轮流看」
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: 你希望的实现方式
+      description: 有想法就写，没有就留空
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      multiple: true
+      options:
+        - 抓屏 / 编码
+        - 传输（P2P / 中继）
+        - 观看端界面
+        - 操作台
+        - 安装包 / 分发
+        - 文档

@@ -1,0 +1,50 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  syntax:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: JS syntax
+        shell: bash
+        run: |
+          node --check server.js
+          node --check launch.js
+          node --check lib/stun.js
+          node --check public/i18n.js
+
+      - name: Inline page scripts
+        shell: bash
+        run: |
+          node -e "
+          const fs = require('fs');
+          const vm = require('vm');
+          for (const f of ['public/sender.html', 'public/viewer.html']) {
+            const html = fs.readFileSync(f, 'utf8');
+            const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
+            new vm.Script(blocks);
+            console.log('ok', f);
+          }
+          "
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Signal relay smoke test
+        shell: bash
+        run: |
+          SH_NO_OPEN=1 SH_HTTP_PORT=9444 SH_HTTPS_PORT=9443 SH_COMPAT_PORT=9445 node server.js &
+          sleep 6
+          curl -s http://127.0.0.1:9444/api/info
+          curl -s http://127.0.0.1:9445/ping

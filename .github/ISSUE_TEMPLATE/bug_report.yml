@@ -1,0 +1,57 @@
+name: Bug report
+description: 报告一个问题 / Report a problem
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先看 README 的「已知限制」，很多现象是带宽或免费隧道导致的。
+
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 现象 + 你期望的结果
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 双击启动
+        2. 点开始共享，选整个屏幕
+        3. 手机打开链接
+        4. ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: path
+    attributes:
+      label: 连接方式
+      options:
+        - 不知道
+        - 局域网直连
+        - 公网 P2P（ICE connected）
+        - 中继（H.264）
+        - 中继（逐帧图片）
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      description: 主播端系统与浏览器版本、观看端设备与浏览器
+      placeholder: Windows 11 + Chrome 131 / iPhone 15 Safari 18
+    validations:
+      required: true
+
+  - type: textarea
+    id: hud
+    attributes:
+      label: 观看端「数据」面板的内容
+      description: 如果有画面问题，请贴出这几行（分辨率/帧率/延迟/丢包）
+      render: text

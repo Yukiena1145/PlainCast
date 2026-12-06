@@ -2,10 +2,10 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="plaincast.ico">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#000000">
-<link rel="icon" href="plaincast.ico">
 <title>PlainCast · 观看</title>
 <style>
   :root{ --dim:#9aa4b2; --line:#2a323d; --accent:#2f81f7; }
@@ -48,6 +48,13 @@
   .banner{position:fixed;top:0;left:0;right:0;z-index:30;background:#7a4a00;color:#ffe6b0;
     font-size:12px;line-height:1.5;padding:8px 12px;padding-top:calc(8px + env(safe-area-inset-top))}
   .banner b{color:#fff}
+  .mascot{position:fixed;left:-10px;bottom:-6px;height:38vh;max-height:380px;width:auto;
+    pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;z-index:8;opacity:.96;
+    filter:drop-shadow(0 8px 28px rgba(0,0,0,.6));
+    animation:mascotFloat 6s ease-in-out infinite}
+  @keyframes mascotFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+  @media (max-aspect-ratio:1/1){.mascot{height:32vh;left:-34px}}
+
   .ask{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);
     z-index:26;background:rgba(22,27,34,.97);border:1px solid #30363d;border-radius:14px;
     padding:14px 18px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.6);max-width:86vw}
@@ -59,24 +66,16 @@
   .sound{position:fixed;left:12px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:25;
     background:#1f6feb;color:#fff;border:0;border-radius:999px;padding:10px 16px;
     font:14px/1 inherit;box-shadow:0 4px 16px rgba(0,0,0,.5)}
-  .mascot{position:fixed;left:-10px;bottom:-6px;height:38vh;max-height:380px;width:auto;
-    pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;z-index:8;opacity:.96;
-    filter:drop-shadow(0 8px 28px rgba(0,0,0,.6));
-    animation:mascotFloat 6s ease-in-out infinite}
-  @keyframes mascotFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
-  @media (max-aspect-ratio:1/1){.mascot{height:32vh;left:-34px}}
 </style>
 </head>
 <body>
-<img class="mascot" src="character.webp" alt="" onerror="this.remove()">
-
+<img class="mascot" src="character.webp" alt="">
 <div id="stage">
   <video id="v" playsinline webkit-playsinline autoplay muted></video>
   <canvas id="c" hidden></canvas>
 </div>
 
 <audio id="a" playsinline></audio>
-
 <div class="ask" id="mascotAsk" hidden>
   <p>要把她藏起来吗？藏起来就不挡画面了。</p>
   <div class="row2">
@@ -84,7 +83,6 @@
     <button id="mascotKeep">留着</button>
   </div>
 </div>
-
 <button id="btnSound" class="sound" hidden>🔊 点击开启声音</button>
 <div class="banner" id="banner" hidden></div>
 <div class="hud" id="hud"></div>
@@ -119,7 +117,6 @@
 (() => {
   const $ = (s) => document.querySelector(s);
   const T = (s) => (window.PlainCastI18n ? window.PlainCastI18n.tr(s) : s);
-
   const video = $('#v');
   const canvas = $('#c');
   const ctx2d = canvas.getContext('2d', { alpha: false });
@@ -136,10 +133,6 @@
   const qualitySel = $('#quality');
 
   const token = (location.hash.match(/[#&]t=([0-9a-fA-F]+)/) || [])[1] || '';
-  const UA = navigator.userAgent;
-  const IN_APP = /MicroMessenger|QQ\/|Weibo|UCBrowser|Quark|BaiduHD|baiduboxapp|AlipayClient|DingTalk/i.test(UA);
-  const SECURE = window.isSecureContext && typeof RTCPeerConnection !== 'undefined';
-  const RELAY_ONLY = !SECURE || new URLSearchParams(location.search).get('relay') === '1';
 
   let ws = null;
   let pc = null;
@@ -148,12 +141,8 @@
   let retry = 0;
   let hasFrames = false;
   let everPlayed = false;
-  let stopped = false;
-  let ovAction = '';
-  let tapShown = false;
-  let dragMoved = 0;
 
-  // 中继（图片 / H.264）
+  // 中继模式（TCP 传图）
   let relayMode = false;
   let frameMime = 'image/jpeg';
   let decoding = false;
@@ -161,20 +150,25 @@
   let relayBytes = 0;
   let relayFps = 0;
   let relayKbps = 0;
+
+  // H.264 中继
   let h264Mode = false;
   let decoder = null;
   let nackSent = false;
-  let relayWatch = null;
 
-  // 缩放
-  let zoom = 1;
-  let panX = 0;
-  let panY = 0;
-  const pointers = new Map();
-  let pinch = null;
-  let lastTapAt = 0;
+  const UA = navigator.userAgent;
+  const IN_APP = /MicroMessenger|QQ\/|Weibo|UCBrowser|Quark|BaiduHD|baiduboxapp|AlipayClient|DingTalk/i.test(UA);
 
-  /* ---------------- 状态提示 ---------------- */
+  // 纯 HTTP 打开时没有安全上下文，WebRTC 用不了 → 只走中继
+  const SECURE = window.isSecureContext && typeof RTCPeerConnection !== 'undefined';
+  const h = location.hostname;
+  const LAN = /^127\./.test(h) || /^192\.168\./.test(h) || /^10\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h) || h === 'localhost';
+  const RELAY_ONLY = !SECURE || new URLSearchParams(location.search).get('relay') === '1';
+
+  /* ---------------------------------------------------------------- 状态提示 */
+
+  let ovAction = '';
 
   function showOverlay(title, text, opts = {}) {
     overlay.classList.remove('hide');
@@ -214,14 +208,13 @@
     return;
   }
 
-  /* ---------------- 信令 ---------------- */
+  /* ---------------------------------------------------------------- 信令 */
 
   function connect() {
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     const q = RELAY_ONLY ? '&relay=1' : '';
     ws = new WebSocket(`${proto}${location.host}/ws?role=viewer&token=${encodeURIComponent(token)}${q}`);
     ws.binaryType = 'arraybuffer';
-
     ws.onopen = () => { retry = 0; };
     ws.onmessage = (ev) => {
       if (ev.data instanceof ArrayBuffer) { onBinary(ev.data); return; }
@@ -230,7 +223,7 @@
     };
     ws.onclose = (ev) => {
       if (hasFrames && ev.code !== 4006) {
-        // 画面还在，只是信令断了：后台静默重连
+        // 画面还在，只是信令断了：后台重连，不弹任何东西
         setTimeout(connect, 2500);
         return;
       }
@@ -238,14 +231,11 @@
       if (ev.code === 4003) { showOverlay('观众已满', '请稍后再试。', {}); return; }
       if (ev.code === 4006) { showOverlay('已被断开', '对方在操作台中断开了这台设备。', {}); return; }
       if (!hasFrames) showOverlay('连接中断', '正在重连…', { spin: true });
+      // 画面还在就不打扰用户，只在后台静默重连
       const delay = Math.min(5000, 800 * Math.pow(1.6, retry++));
       setTimeout(connect, delay);
     };
     ws.onerror = () => {};
-  }
-
-  function wsSend(o) {
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
   }
 
   function handle(m) {
@@ -258,19 +248,16 @@
           showOverlay(RELAY_ONLY ? '正在连接（中继）' : '正在建立连接', '马上就好…', { spin: true });
         }
         break;
-
       case 'offer':
-        if (RELAY_ONLY) break; // HTTP 环境没有 WebRTC，等中继画面
+        if (RELAY_ONLY) break; // HTTP 环境下没有 WebRTC，等中继画面
         acceptOffer(m.sdp);
         break;
-
       case 'ice': {
         const c = fixCandidate(m.candidate);
         if (pc && pc.remoteDescription && pc.remoteDescription.type) pc.addIceCandidate(c).catch(() => {});
         else pendingIce.push(c);
         break;
       }
-
       case 'sender-gone':
       case 'bye':
         hasFrames = false;
@@ -278,7 +265,6 @@
         teardown();
         showOverlay('对方已停止共享', '重新开始后会继续推送画面。', { spin: true });
         break;
-
       case 'mode':
         if (m.mode === 'relay') {
           relayMode = true;
@@ -296,7 +282,6 @@
           startRelayWatch();
         }
         break;
-
       case 'relay-idle':
         showOverlay('对方还没有开始共享', '请让对方在电脑上点「开始共享」。', { spin: true });
         break;
@@ -309,18 +294,26 @@
     video.srcObject = null;
   }
 
+  // 对方的候选里如果出现 abc.local（mDNS），用我们访问它时用的地址替换掉。
+  // 这个地址一定是对的——页面就是从那儿加载的。
   function fixCandidate(cand) {
     if (!cand) return cand;
     const host = location.hostname.replace(/^\[|\]$/g, '');
-    const isIp = /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':');
+    const isIp = /^\d+\.\d+\.\d+\.\d+$/.test(host) || /:/.test(host);
     if (!isIp) return cand;
     const c = { ...cand };
-    if (typeof c.candidate === 'string') c.candidate = c.candidate.replace(/\b[a-z0-9-]+\.local\b/gi, host);
+    if (typeof c.candidate === 'string') {
+      c.candidate = c.candidate.replace(/\b[a-z0-9-]+\.local\b/gi, host);
+    }
     if (typeof c.address === 'string' && /\.local$/i.test(c.address)) c.address = host;
     return c;
   }
 
-  /* ---------------- 播放 ---------------- */
+  function wsSend(o) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
+  }
+
+  /* ---------------------------------------------------------------- 播放 */
 
   function tryPlay() {
     const p = video.play();
@@ -333,6 +326,19 @@
     }
   }
 
+  let relayWatch = null;
+  function startRelayWatch() {
+    if (relayWatch) clearTimeout(relayWatch);
+    relayWatch = setTimeout(() => {
+      if (hasFrames) return;
+      showOverlay(
+        '等不到画面',
+        '对方那边可能没有在共享，或者共享用的窗口被最小化了。\n请对方确认：① 点了「开始共享」② 那个窗口没有被最小化 / 被别的窗口完全挡住。',
+        { button: '重新连接' }
+      );
+    }, 6000);
+  }
+
   function onFrameReady() {
     hasFrames = true;
     tapShown = false;
@@ -340,15 +346,7 @@
     showBar();
   }
 
-  function startRelayWatch() {
-    if (relayWatch) clearTimeout(relayWatch);
-    relayWatch = setTimeout(() => {
-      if (hasFrames) return;
-      showOverlay('等不到画面', '对方那边可能没有在共享，或者共享用的窗口被最小化了。\n请对方确认：① 点了「开始共享」② 那个窗口没有被最小化 / 被别的窗口完全挡住。', { button: '重新连接' });
-    }, 6000);
-  }
-
-  /* ---------------- WebRTC ---------------- */
+  /* ---------------------------------------------------------------- RTC */
 
   async function acceptOffer(sdp) {
     teardown();
@@ -376,7 +374,9 @@
         const a = $('#a');
         a.srcObject = new MediaStream([e.track]);
         a.volume = 1;
-        a.play().then(() => { $('#btnSound').hidden = true; }).catch(() => { $('#btnSound').hidden = false; });
+        a.play().then(() => { $('#btnSound').hidden = true; }).catch(() => {
+          $('#btnSound').hidden = false;
+        });
         return;
       }
       const stream = e.streams[0] || new MediaStream([e.track]);
@@ -391,13 +391,11 @@
       startWatch();
     };
 
-    // 8 秒还没连上就转中继
     setTimeout(() => {
       if (pc && pc.connectionState !== 'connected' && !h264Mode && !hasFrames) {
         wsSend({ type: 'want-relay', to: 'sender' });
       }
     }, 8000);
-
     try {
       await pc.setRemoteDescription(sdp);
       for (const c of pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {});
@@ -405,14 +403,13 @@
       await pc.setLocalDescription(answer);
       wsSend({ type: 'answer', to: 'sender', sdp: pc.localDescription });
     } catch (err) {
-      showOverlay('协商失败', String((err && err.message) || err), {});
+      showOverlay('协商失败', String(err && err.message || err), {});
     }
   }
 
-  /* ---------------- 诊断 ---------------- */
-
-  let watchTimer = null;
   let diagTries = 0;
+  let watchTimer = null;
+  let tapShown = false;
 
   async function readStats() {
     const out = { bytes: 0, fps: 0, codec: '', pair: '', ice: pc ? pc.iceConnectionState : 'closed' };
@@ -452,7 +449,11 @@
         clearInterval(watchTimer); watchTimer = null; verdict(s, line); return;
       }
       if (tapShown) return;
-      showOverlay(s.ice === 'connected' && s.bytes > 0 ? '已连上，等画面' : '正在打洞连接', line, { spin: true });
+      if (s.ice === 'connected' && s.bytes > 0) {
+        showOverlay('已连上，等画面', line, { spin: true });
+      } else {
+        showOverlay('正在打洞连接', line, { spin: true });
+      }
     }, 900);
   }
 
@@ -466,7 +467,9 @@
     }
   }
 
-  /* ---------------- H.264 中继 ---------------- */
+  let bytesHasData = false;
+
+  /* ---------------------------------------------------------------- H.264 */
 
   function onBinary(buf) {
     if (h264Mode) onH264Chunk(buf);
@@ -496,7 +499,7 @@
     canvas.hidden = false;
     if (canvas.width < 2) { canvas.width = m.w || 1280; canvas.height = m.h || 720; }
     showOverlay('正在连接中继', 'H.264 直通，画质和帧率都保住了。', { spin: true });
-    wsSend({ type: 'keyframe', to: 'sender' });
+    wsSend({ type: 'keyframe', to: 'sender' }); // 先要一个关键帧
   }
 
   function refuseH264() {
@@ -528,7 +531,7 @@
     const len = dv.getUint32(5, true);
     if (9 + len > u8.length) return;
     relayBytes += u8.length;
-    if (!key && decoder.decodeQueueSize > 10) return;
+    if (!key && decoder.decodeQueueSize > 10) return; // 积压就丢非关键帧
     try {
       decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ts, data: u8.subarray(9, 9 + len) }));
     } catch (_) {
@@ -542,14 +545,13 @@
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     try { ctx2d.drawImage(frame, 0, 0); } catch (_) {}
     frameCount++;
-    if (!hasFrames) onFrameReady();
-    else if (!overlay.classList.contains('hide')) hideOverlay();
+    if (!hasFrames) { hasFrames = true; hideOverlay(); showBar(); }
   }
 
-  /* ---------------- 图片中继 ---------------- */
+  /* ---------------------------------------------------------------- 中继 */
 
   async function onFrame(buf) {
-    if (decoding) return;
+    if (decoding) return; // 上一帧还没画完，丢掉这一帧，不排队
     decoding = true;
     relayBytes += buf.byteLength;
     try {
@@ -558,7 +560,8 @@
       let h = 0;
       if (window.createImageBitmap) {
         const bmp = await createImageBitmap(blob);
-        w = bmp.width; h = bmp.height;
+        w = bmp.width;
+        h = bmp.height;
         if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
         ctx2d.drawImage(bmp, 0, 0);
         if (bmp.close) bmp.close();
@@ -570,7 +573,8 @@
           im.onerror = reject;
           im.src = url;
         });
-        w = img.naturalWidth; h = img.naturalHeight;
+        w = img.naturalWidth;
+        h = img.naturalHeight;
         if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
         ctx2d.drawImage(img, 0, 0);
         URL.revokeObjectURL(url);
@@ -585,7 +589,15 @@
     }
   }
 
-  /* ---------------- 缩放 ---------------- */
+  /* ---------------------------------------------------------------- 缩放 */
+
+  let zoom = 1;
+  let panX = 0;
+  let panY = 0;
+  const pointers = new Map();
+  let pinch = null;
+  let dragMoved = 0;
+  let lastTapAt = 0;
 
   function applyZoom() {
     const t = `translate3d(${panX}px, ${panY}px, 0) scale(${zoom})`;
@@ -612,7 +624,10 @@
   }
 
   function resetZoom() {
-    zoom = 1; panX = 0; panY = 0; applyZoom();
+    zoom = 1;
+    panX = 0;
+    panY = 0;
+    applyZoom();
   }
 
   stage.addEventListener('pointerdown', (e) => {
@@ -640,7 +655,8 @@
       return;
     }
     if (zoom > 1) {
-      panX += dx; panY += dy;
+      panX += dx;
+      panY += dy;
       dragMoved += Math.abs(dx) + Math.abs(dy);
       clampPan();
       applyZoom();
@@ -669,7 +685,7 @@
     zoomAt(zoom * (e.deltaY < 0 ? 1.12 : 0.89), e.clientX, e.clientY);
   }, { passive: false });
 
-  /* ---------------- UI ---------------- */
+  /* ---------------------------------------------------------------- UI */
 
   let barTimer = null;
   function showBar() {
@@ -678,7 +694,7 @@
     barTimer = setTimeout(() => bar.classList.remove('show'), 3200);
   }
   document.addEventListener('click', () => {
-    if (dragMoved > 8) return;
+    if (dragMoved > 8) return; // 拖动/双指缩放时不弹工具条
     bar.classList.toggle('show');
     if (bar.classList.contains('show')) showBar();
   });
@@ -687,53 +703,7 @@
     wsSend({ type: 'quality', to: 'sender', level: qualitySel.value });
   };
 
-  $('#btnSound').onclick = async () => {
-    const a = $('#a');
-    if (!a.srcObject) return;
-    try { await a.play(); $('#btnSound').hidden = true; } catch (_) {}
-  };
-
-  $('#btnReconnect').onclick = () => location.reload();
-
-  $('#btnMascot').onclick = (e) => {
-    e.stopPropagation();
-    const hidden = localStorage.getItem('plaincast_mascot_hidden') === '1';
-    localStorage.setItem('plaincast_mascot_hidden', hidden ? '0' : '1');
-    applyMascot();
-  };
-
-  $('#btnRelay').onclick = () => {
-    if (relayMode) return;
-    wsSend({ type: 'want-relay', to: 'sender' });
-    showOverlay('正在切换中继', '请稍候…', { spin: true });
-  };
-
-  $('#btnFull').onclick = () => {
-    const el = document.documentElement;
-    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-      (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen && el.webkitRequestFullscreen());
-    } else {
-      (document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen && document.webkitExitFullscreen());
-    }
-  };
-
-  let fit = true;
-  $('#btnFit').onclick = () => {
-    fit = !fit;
-    video.style.objectFit = fit ? 'contain' : 'cover';
-    canvas.style.objectFit = fit ? 'contain' : 'cover';
-    $('#btnFit').textContent = T(fit ? '填充' : '适应');
-  };
-
-  let hudOn = false;
-  $('#btnHud').onclick = () => {
-    hudOn = !hudOn;
-    hud.classList.toggle('show', hudOn);
-    badge.classList.toggle('show', hudOn);
-  };
-
-  /* ---------------- 小人 ---------------- */
-
+  // 小立绘：点一下询问是否隐藏
   const mascot = document.querySelector('.mascot');
   const askBox = $('#mascotAsk');
   const MASCOT_KEY = 'plaincast_mascot_hidden';
@@ -742,7 +712,7 @@
     const hidden = localStorage.getItem(MASCOT_KEY) === '1';
     if (mascot) mascot.style.display = hidden ? 'none' : '';
     const b = $('#btnMascot');
-    if (b) b.textContent = T(hidden ? '显示小人' : '藏起小人');
+    if (b) b.textContent = hidden ? '显示小人' : '藏起小人';
   }
 
   if (mascot) {
@@ -765,11 +735,58 @@
     askBox.hidden = true;
   };
 
-  /* ---------------- 统计 ---------------- */
+  $('#btnSound').onclick = async () => {
+    const a = $('#a');
+    if (!a.srcObject) return;
+    try { await a.play(); $('#btnSound').hidden = true; } catch (_) {}
+  };
+
+  $('#btnReconnect').onclick = () => location.reload();
+
+  $('#btnMascot').onclick = (e) => {
+    e.stopPropagation();
+    const hidden = localStorage.getItem(MASCOT_KEY) === '1';
+    localStorage.setItem(MASCOT_KEY, hidden ? '0' : '1');
+    applyMascot();
+  };
+
+  $('#btnRelay').onclick = () => {
+    if (relayMode) return;
+    wsSend({ type: 'want-relay', to: 'sender' });
+    showOverlay('正在切换中继', '画质会低一点，但网络差也能看。', { spin: true });
+  };
+
+  $('#btnFull').onclick = () => {
+    const el = document.documentElement;
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen && el.webkitRequestFullscreen());
+    } else {
+      (document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen && document.webkitExitFullscreen());
+    }
+  };
+
+  let fit = true;
+  $('#btnFit').onclick = () => {
+    fit = !fit;
+    video.style.objectFit = fit ? 'contain' : 'cover';
+    canvas.style.objectFit = fit ? 'contain' : 'cover';
+    $('#btnFit').textContent = fit ? '填充' : '适应';
+  };
+
+  let hudOn = false;
+  $('#btnHud').onclick = () => {
+    hudOn = !hudOn;
+    hud.classList.toggle('show', hudOn);
+    badge.classList.toggle('show', hudOn);
+  };
+
+  video.addEventListener('loadedmetadata', () => { if (video.videoWidth > 0) onFrameReady(); });
+  video.addEventListener('playing', () => { everPlayed = true; if (video.videoWidth > 0) onFrameReady(); });
+
+  /* ---------------------------------------------------------------- 统计 */
 
   let last = { t: 0, bytes: 0 };
   let lastCount = 0;
-
   async function tick() {
     if (relayMode) {
       const now = performance.now();
@@ -786,7 +803,6 @@
         (h264Mode ? 'H.264 中继（走 TCP）' : '逐帧图片中继');
       return;
     }
-
     if (!pc || pc.connectionState !== 'connected') { badge.textContent = '未连接'; return; }
     let r; try { r = await pc.getStats(); } catch (_) { return; }
     let fps = 0, w = 0, h = 0, bytes = 0, loss = 0, jitter = 0, rtt = 0, codec = '';
@@ -807,6 +823,7 @@
       codec = (codecs.get(inbound.codecId) || '').replace('video/', '').toUpperCase();
     }
     if (pair && pair.currentRoundTripTime) rtt = pair.currentRoundTripTime * 1000;
+    if (bytes > 0) bytesHasData = true;
 
     const now = performance.now();
     let kbps = 0;
@@ -821,11 +838,10 @@
   }
   setInterval(tick, 1000);
 
-  /* ---------------- 生命周期 ---------------- */
-
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     if (video.srcObject) tryPlay();
+    // 切回前台后 4 秒画面还没动，说明连接已经废了，直接重载
     const before = frameCount;
     setTimeout(() => {
       if (!document.hidden && frameCount === before) location.reload();
@@ -843,6 +859,7 @@
   };
 
   applyMascot();
+  if (window.PlainCastI18n) window.PlainCastI18n.localize();
   showOverlay('正在连接', '请稍候…', { spin: true });
   connect();
 })();

@@ -100,9 +100,9 @@ makensis installer/plaincast.nsi
 
 ## 关于立绘
 
-仓库里不含任何角色立绘。想显示装饰的话，把自己的图片放到 `public/character.webp`（建议 720×720、透明背景 WebP），页面会自动加载；没有就正常显示，不影响功能。
+`public/character.webp` 是界面装饰用的角色立绘，**版权归原作者，不适用 MIT**（见 [NOTICE](NOTICE)）。
 
-**不要提交你没有权利使用的第三方图片。**
+想换成自己的图：替换 `public/character.webp` 即可（建议 720×720、透明背景 WebP）。删掉这张图也不影响任何功能，页面会自动不显示装饰。
 
 ## License
 

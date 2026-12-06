@@ -1,0 +1,20 @@
+{
+  "name": "screenhub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "把这块屏幕共享给任意浏览器看，点开链接就能看，不上传云端。",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test:signal": "node test/signal-test.js"
+  },
+  "dependencies": {
+    "nat-upnp": "^1.1.1",
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}

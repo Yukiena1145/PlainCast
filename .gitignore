@@ -1,0 +1,28 @@
+# 依赖
+node_modules/
+npm-debug.log*
+
+# 运行时生成的东西（不进仓库）
+cert/
+data/
+qr.png
+tools/
+build/
+
+# 打包产物
+*.exe
+*.zip
+*.cab
+*.sed
+*.ddf
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# 调试产物
+shot-*.png
+*.log

@@ -1,0 +1,1221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="plaincast.ico">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlainCast · 操作台</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --line:#242c38; --text:#e6edf3; --dim:#8b949e;
+    --accent:#2f81f7; --ok:#3fb950; --warn:#d29922; --bad:#f85149;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  .wrap{max-width:1040px;margin:0 auto;padding:28px 20px 60px}
+  h1{font-size:18px;margin:0;letter-spacing:.5px}
+  .top{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px rgba(63,185,80,.7)}
+  .dot.bad{background:var(--bad)}
+  .grid{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:18px}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+  .card h2{font-size:13px;color:var(--dim);font-weight:600;margin:0 0 14px;letter-spacing:.6px}
+  button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:#21262d;color:var(--text);padding:9px 16px}
+  button:hover{border-color:#3d4756}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;width:100%;padding:13px;font-size:15px}
+  button.primary.stop{background:#8b2c25;border-color:#8b2c25}
+  .qr{width:100%;max-width:280px;display:block;margin:14px auto;border-radius:8px;background:#fff;padding:8px}
+  .urlbox{display:flex;gap:8px;margin-top:6px}
+  .urlbox input{flex:1;min-width:0;background:#0d1117;border:1px solid var(--line);border-radius:8px;color:var(--text);padding:9px 11px;font:12px/1.5 ui-monospace,Consolas,monospace}
+  .hint{color:var(--dim);font-size:12px;margin:10px 0 0}
+  .viewer{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .viewer .id{font:12px ui-monospace,Consolas,monospace;color:var(--dim)}
+  .viewer .stat{font:12px ui-monospace,Consolas,monospace;color:var(--dim);min-width:170px}
+  .viewer select{background:#0d1117;border:1px solid var(--line);color:var(--text);border-radius:7px;padding:5px 8px;font:12px inherit}
+  .viewer .kick{margin-left:auto;padding:5px 10px;font-size:12px;color:var(--bad);border-color:#3a2326;background:#1b1416}
+  .empty{color:var(--dim);font-size:13px;padding:8px 2px}
+  .log{font:12px/1.7 ui-monospace,Consolas,monospace;color:var(--dim);max-height:180px;overflow:auto;white-space:pre-wrap}
+  .row{display:flex;align-items:center;gap:10px;margin-top:12px}
+  .settings{margin:6px 0 14px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#0f141a}
+  .settings h3{margin:0 0 10px;font-size:12px;color:var(--dim);font-weight:600;letter-spacing:.5px}
+  .settings input[type=number]{width:64px;background:#0d1117;border:1px solid var(--line);color:var(--text);
+    border-radius:7px;padding:5px 8px;font:13px inherit}
+  .settings label{font-size:13px;color:var(--text)}
+  .row select{background:#0d1117;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 9px;font:13px inherit}
+  .tag{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+  .tag.live{color:var(--ok);border-color:#1e3a26;background:#0f1a12}
+  .mascot{position:fixed;right:-10px;bottom:-6px;height:30vh;max-height:300px;width:auto;
+    pointer-events:none;z-index:8;opacity:.9;
+    filter:drop-shadow(0 8px 28px rgba(0,0,0,.55))}
+  @keyframes mascotFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+  @media (max-aspect-ratio:1/1){.mascot{height:32vh;left:-34px}}
+
+</style>
+</head>
+<body>
+<img class="mascot" src="character.webp" alt="">
+<div class="wrap">
+  <div class="top">
+    <span class="dot" id="dot"></span>
+    <h1>PlainCast · 操作台</h1>
+    <span class="tag" id="conn">连接中…</span>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>共享屏幕</h2>
+        <button class="primary" id="btnShare">开始共享</button>
+        <div class="settings">
+          <h3>观众与画质</h3>
+          <div class="row">
+            <label for="maxViewers">最多观众</label>
+            <input id="maxViewers" type="number" min="1" max="50" value="6">
+            <span class="hint" style="margin:0">人</span>
+            <label for="uplink" style="margin-left:8px">你的上行</label>
+            <select id="uplink">
+              <option value="20">20 Mbps</option>
+              <option value="30" selected>30 Mbps</option>
+              <option value="50">50 Mbps</option>
+              <option value="100">100 Mbps</option>
+            </select>
+          </div>
+          <div class="row">
+            <label><input id="autoAlloc" type="checkbox" checked> 按人数自动分配清晰度</label>
+          </div>
+          <p class="hint" id="allocInfo" style="margin-top:8px">—</p>
+          <p class="hint" style="color:#8b949e">
+            为什么要配这个：每个观众都是一条独立连接，各占一份上行带宽。
+            1080p60 每人约 8Mbps、720p60 约 5Mbps、480p60 约 2.5Mbps。
+            上行给多了会排队，延迟反而涨；给多了人数撑不住。
+            自动分配会按「上行 ÷ 人数」挑一档，尽量让每个人都顺。
+            观众也可在自己手机上单独改，改过的那个不受自动分配影响。
+          </p>
+        </div>
+        <p class="hint" id="hint">点一下选屏幕，之后把这个二维码或链接发给对方。</p>
+        <p class="hint" style="color:#d29922">共享期间请让这个窗口保持可见（别最小化、别被别的窗口完全挡住），
+          否则浏览器会降低后台标签的刷新频率，画面会停。</p>
+        <div class="row">
+          <label for="codec" class="hint" style="margin:0">编码</label>
+          <select id="codec">
+            <option value="auto">自动（H.264 优先）</option>
+            <option value="h264">H.264</option>
+            <option value="vp8">VP8（兼容性最好）</option>
+            <option value="vp9">VP9（同网最清晰）</option>
+          </select>
+        </div>
+        <img class="qr" id="qr" alt="二维码" hidden>
+        <div class="urlbox">
+          <input id="url" readonly value="准备中…">
+          <button id="btnCopy">复制公网链接</button>
+        </div>
+        <p class="hint">对方手机重新加载一次，看下面这个数字会不会跳；不动就说明手机根本没连到这台电脑。</p>
+        <p class="hint" id="connStat" style="color:#3fb950;font-family:ui-monospace,Consolas,monospace">外部连接尝试：—</p>
+        <p class="hint" id="publicLine" style="color:#3fb950;word-break:break-all"></p>
+        <p class="hint" id="allUrls" style="word-break:break-all"></p>
+        <p class="hint">
+          网络好、想要更高画质时可以试直连入口：<br>
+          <a id="direct" href="#" target="_blank" style="color:#58a6ff;word-break:break-all">准备中…</a><br>
+          <span id="v6wrap" hidden>如果上面那个一直打不开，试 IPv6 入口：<br>
+            <a id="v6" href="#" target="_blank" style="color:#58a6ff;word-break:break-all"></a><br></span>
+          链接里的访问码每次启动都会变。</p>
+      </div>
+
+      <div class="card" style="margin-top:18px">
+        <h2>运行记录</h2>
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>正在观看 <span class="tag" id="count">0</span></h2>
+      <div id="viewers"><div class="empty">还没有人连接</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const logEl = $('#log');
+  const dotEl = $('#dot');
+  const connEl = $('#conn');
+  const countEl = $('#count');
+  const viewersEl = $('#viewers');
+  const btnShare = $('#btnShare');
+  const hintEl = $('#hint');
+
+  let token = '';
+  let ws = null;
+  let stream = null;
+  let track = null;
+  let reloading = false;
+  let iceServers = [];
+
+  /** id -> {pc, pending:[], quality:'auto', kbps:0, fps:0, w:0, h:0, qlr:''} */
+  const peers = new Map();
+
+  const QUALITY = {
+    auto:   { label: '自动',   max: 8e6,   h: 0,    fps: 60, deg: 'balanced' },
+    source: { label: '原画',   max: 16e6,  h: 0,    fps: 60, deg: 'balanced' },
+    h1080:  { label: '1080p',  max: 8e6,   h: 1080, fps: 60, deg: 'balanced' },
+    h720:   { label: '720p',   max: 5e6,   h: 720,  fps: 60, deg: 'balanced' },
+    h480:   { label: '480p',   max: 2.5e6, h: 480,  fps: 60, deg: 'maintain-framerate' },
+  };
+
+  function log(msg) {
+    const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    logEl.textContent += `[${t}] ${msg}\n`;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function setDot(cls, text) {
+    dotEl.className = 'dot ' + cls;
+    connEl.textContent = text;
+  }
+
+  /* ------------------------------------------------------------ 初始化 */
+
+  async function boot() {
+    let info;
+    try {
+      info = await (await fetch('/api/info')).json();
+    } catch (e) {
+      setDot('bad', '服务异常');
+      log('读取配置失败：' + e.message);
+      return;
+    }
+    token = info.token;
+    iceServers = info.iceServers || [];
+    $('#url').value = info.publicUrl || info.compatUrl || info.viewerUrl;
+    if (info.viewerUrl) {
+      $('#direct').textContent = info.viewerUrl;
+      $('#direct').href = info.viewerUrl;
+    }
+    if (info.compatUrl6) {
+      $('#v6').textContent = info.compatUrl6;
+      $('#v6').href = info.compatUrl6;
+      $('#v6wrap').hidden = false;
+    }
+    if (info.publicUrl) {
+      $('#publicLine').innerHTML = '公网链接（发给任何人，手机用流量也能开）：<br><span style="color:#58a6ff;font-size:13px">' + info.publicUrl +
+        '</span><br><span style="color:#d29922">对方第一次打开会看到一个英文提示页，点「Continue to Site」就进来了。</span>';
+    }
+    if (Array.isArray(info.allUrls) && info.allUrls.length > 1) {
+      $('#allUrls').innerHTML = '这台电脑所有网卡地址（哪条通就用哪条）：<br>' +
+        info.allUrls.map((u) => '<span style="color:#58a6ff">' + u + '</span>').join('<br>');
+    }
+    if (info.qr) {
+      $('#qr').src = info.qr;
+      $('#qr').hidden = false;
+    }
+    log(`观看地址：${info.compatUrl || info.viewerUrl}`);
+    log(`最多观众：${info.maxViewers}`);
+    log(typeof VideoEncoder !== 'undefined'
+      ? '浏览器编码能力：WebCodecs 可用（H.264 中继）'
+      : '浏览器编码能力：无 WebCodecs（只能走图片模式，画质会低）');
+    connect();
+    setInterval(refreshConn, 2000);
+  }
+
+  async function refreshConn() {
+    try {
+      const info = await (await fetch('/api/info')).json();
+      if (!info.conn) return;
+      const c = info.conn;
+      const total = c.tcp8443 + c.tcp8445;
+      const el = $('#connStat');
+      el.textContent = `外部连接尝试：${total} 次${c.lastIp ? '（最近来源 ' + c.lastIp + '）' : ''}`;
+      el.style.color = total > 0 ? '#3fb950' : '#d29922';
+      if (Array.isArray(info.allUrls) && info.allUrls.length) {
+        $('#allUrls').innerHTML = '这台电脑所有网卡地址（哪条通就用哪条，开热点后会自动多一条）：<br>' +
+          info.allUrls.map((u) => '<span style="color:#58a6ff">' + u + '</span>').join('<br>');
+      }
+    } catch (_) { /* 忽略 */ }
+  }
+
+  async function copyShareLink() {
+    const text = $('#url').value;
+    const btn = $('#btnCopy');
+    const done = (ok) => {
+      btn.textContent = ok ? '已复制' : '复制失败';
+      setTimeout(() => { btn.textContent = '复制公网链接'; }, 1600);
+      if (ok) log('链接已复制：' + text);
+    };
+    try {
+      await navigator.clipboard.writeText(text);
+      done(true);
+      return;
+    } catch (_) { /* 落到下面的兼容方案 */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.append(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      done(ok);
+    } catch (_) {
+      done(false);
+      window.prompt('手动复制这个链接：', text);
+    }
+  }
+
+  function connect() {
+    ws = new WebSocket(`ws://${location.host}/ws?role=sender&token=${encodeURIComponent(token)}`);
+    ws.onopen = () => {
+      setDot('on', '已就绪');
+      reloading = false;
+    };
+    ws.onclose = (ev) => {
+      if (ev.code === 4001) {
+        setDot('bad', '访问码已更新');
+        log('服务已重启，正在重新载入…');
+        setTimeout(() => location.reload(), 600);
+        return;
+      }
+      setDot('bad', ev.code === 4002 ? '已被新的操作台接管' : '连接断开');
+      if (ev.code === 4002 || reloading) return;
+      log('信令断开，3 秒后重连');
+      setTimeout(connect, 3000);
+    };
+    ws.onerror = () => setDot('bad', '连接错误');
+    ws.onmessage = (ev) => {
+      let m;
+      try { m = JSON.parse(ev.data); } catch (_) { return; }
+      handle(m);
+    };
+  }
+
+  function wsSend(obj) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+  }
+
+  async function handle(m) {
+    switch (m.type) {
+      case 'ready':
+        log('操作台已连接');
+        for (const v of m.viewers || []) {
+          ensureViewer(v.id, v.mobile, v.ip, v.relay);
+          if (!track) continue;
+          if (peers.get(v.id).relay) await switchToRelay(v.id, '对方走 HTTP 入口');
+          else await offerTo(v.id);
+        }
+        render();
+        break;
+      case 'viewer-joined': {
+        log(`观众 ${m.id} 加入（${m.mobile ? '手机' : '电脑'}${m.relay ? ' 中继' : ''}${m.ip ? ' ' + m.ip : ''}）`);
+        ensureViewer(m.id, m.mobile, m.ip, m.relay);
+        applyAllocation();
+        if (track) {
+          if (m.relay) await switchToRelay(m.id, '对方走 HTTP 入口');
+          else await offerTo(m.id);
+        }
+        render();
+        break;
+      }
+      case 'viewer-left': {
+        const p = peers.get(m.id);
+        if (p) { try { p.pc.close(); } catch (_) {} peers.delete(m.id); }
+        log(`观众 ${m.id} 离开`);
+        applyAllocation();
+        render();
+        break;
+      }
+      case 'answer': {
+        const p = peers.get(m.from);
+        if (!p) return;
+        try {
+          await p.pc.setRemoteDescription(m.sdp);
+          for (const c of p.pending.splice(0)) await p.pc.addIceCandidate(c).catch(() => {});
+          await applyQuality(p.pc, p.quality);
+        } catch (e) { log(`协商失败 ${m.from}: ${e.message}`); }
+        break;
+      }
+      case 'ice': {
+        const p = peers.get(m.from);
+        if (!p) return;
+        await addRemoteCandidate(p, m.candidate);
+        break;
+      }
+      case 'want-relay': {
+        await switchToRelay(m.from, '观众手动切换');
+        break;
+      }
+      case 'nack': {
+        if (relayTransport === 'h264') await fallbackToImages();
+        break;
+      }
+      case 'keyframe': {
+        needKey = true;
+        break;
+      }
+      case 'quality': {
+        const p = peers.get(m.from);
+        if (!p) return;
+        p.manual = true;
+        p.quality = QUALITY[m.level] ? m.level : 'auto';
+        p.scaleFix = 1;
+        p.badTicks = 0;
+        if (p.relay || [...peers.values()].some((x) => x.relay)) {
+          applyRelayLevel(p.quality);
+          log(`中继档位切到 ${QUALITY[p.quality].label}`);
+        } else {
+          await applyQuality(p.pc, p.quality);
+          log(`观众 ${m.from} 切到 ${QUALITY[p.quality].label}`);
+        }
+        render();
+        break;
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------ 候选修正 */
+
+  // 浏览器会把局域网地址藏成 abc.local（mDNS）。路由器一挡组播就解析不了，
+  // 但双方其实早就知道对方的真实 IP —— 用 HTTP 连接上看到的那个直接替换。
+  function fixCandidate(cand, realIp) {
+    if (!cand || !realIp) return cand;
+    const c = { ...cand };
+    if (typeof c.candidate === 'string') {
+      c.candidate = c.candidate.replace(/\b[a-z0-9-]+\.local\b/gi, realIp);
+    }
+    if (typeof c.address === 'string' && /\.local$/i.test(c.address)) c.address = realIp;
+    return c;
+  }
+
+  async function addRemoteCandidate(p, cand) {
+    const fixed = fixCandidate(cand, p.viewerIp);
+    if (p.pc.remoteDescription && p.pc.remoteDescription.type) {
+      await p.pc.addIceCandidate(fixed).catch(() => {});
+    } else {
+      p.pending.push(fixed);
+    }
+  }
+
+
+  btnShare.onclick = async () => {    if (track) { stopShare(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      hintEl.textContent = '这个浏览器不支持抓屏，请用 Chrome 或 Edge 打开本页。';
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 60, max: 60 }, width: { ideal: 2560 }, height: { ideal: 1440 } },
+        audio: {
+          echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+        },
+        selfBrowserSurface: 'exclude',
+        surfaceSwitching: 'exclude',
+      });
+    } catch (e) {
+      log('已取消或抓屏失败：' + e.message);
+      return;
+    }
+
+    track = stream.getVideoTracks()[0];
+    track.contentHint = 'detail';
+    track.onended = () => {
+      log('系统结束共享');
+      stopShare();
+    };
+
+    const s = track.getSettings();
+    log(`开始共享 ${s.width}x${s.height} @ ${s.frameRate || '?'}fps`);
+    btnShare.textContent = '停止共享';
+    btnShare.classList.add('stop');
+    hintEl.textContent = '正在共享。对方随时可以打开链接。';
+
+    for (const id of peers.keys()) await offerTo(id);
+    render();
+  };
+
+  function stopShare() {
+    if (stream) for (const t of stream.getTracks()) t.stop();
+    stream = null;
+    track = null;
+    stopRelayPump();
+    for (const [id, p] of peers) {
+      if (p.pc && p.pc.signalingState !== 'closed') {
+        wsSend({ type: 'bye', to: id });
+        try { p.pc.close(); } catch (_) {}
+      }
+      p.pc = null;
+      p.pending = [];
+      p.relay = false;
+      p.fps = 0; p.kbps = 0; p.w = 0; p.h = 0;
+    }
+    btnShare.textContent = '开始共享';
+    btnShare.classList.remove('stop');
+    hintEl.textContent = '点一下选屏幕，之后把这个二维码或链接发给对方。';
+    render();
+  }
+
+  function ensureViewer(id, mobile, ip, relay) {
+    if (!peers.has(id)) {
+      peers.set(id, {
+        pc: null, pending: [], quality: mobile ? 'h1080' : 'auto', kbps: 0, fps: 0,
+        w: 0, h: 0, qlr: '', scaleFix: 1, badTicks: 0, codec: '', mobile: !!mobile,
+        viewerIp: ip || '', pair: '', relay: !!relay,
+      });
+    } else {
+      const p = peers.get(id);
+      if (ip) p.viewerIp = ip;
+      if (relay) p.relay = true;
+    }
+  }
+
+  function codecOrder() {
+    try {
+      const caps = RTCRtpSender.getCapabilities('video');
+      if (!caps) return null;
+      const pick = (re) => caps.codecs.filter((c) => re.test(c.mimeType));
+      let list;
+      if (codecPref === 'h264') list = pick(/h264/i);
+      else if (codecPref === 'vp8') list = pick(/vp8/i);
+      else if (codecPref === 'vp9') list = pick(/vp9/i);
+      else list = [...pick(/h264/i), ...pick(/vp8/i), ...pick(/vp9/i), ...pick(/av1/i), ...caps.codecs];
+      const seen = new Set();
+      const out = [];
+      for (const c of list) {
+        const k = c.mimeType + '|' + (c.sdpFmtpLine || '');
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(c);
+      }
+      return out.length ? out : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  let codecPref = localStorage.getItem('sh_codec') || 'auto';
+  $('#codec').value = codecPref;
+  $('#codec').onchange = () => {
+    codecPref = $('#codec').value;
+    localStorage.setItem('sh_codec', codecPref);
+    log('编码切换为 ' + $('#codec').options[$('#codec').selectedIndex].text + '，重新协商');
+    for (const id of peers.keys()) offerTo(id);
+  };
+
+  async function offerTo(id) {
+    if (!track) return;
+    ensureViewer(id);
+    const p = peers.get(id);
+    if (p.relay) {
+      // 这个观众已经确定走中继，不用再协商
+      if (relayVideo && relayVideo.srcObject !== stream) {
+        relayVideo.srcObject = stream;
+        relayVideo.play().catch(() => {});
+      }
+      wsSend({ type: 'mode', to: id, mode: 'relay', mime: relayMime });
+      startRelayPump();
+      return;
+    }
+    if (p.pc) { try { p.pc.close(); } catch (_) {} }
+    p.pending = [];
+
+    const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' });
+    p.pc = pc;
+    pc.__p = p;
+
+    const audioTrack = stream.getAudioTracks()[0];
+    if (audioTrack) {
+      pc.addTransceiver(audioTrack, { direction: 'sendonly', streams: [stream] });
+    }
+    const tr = pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
+    const order = codecOrder();
+    if (order && order.length) { try { tr.setCodecPreferences(order); } catch (_) {} }
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate) wsSend({ type: 'ice', to: id, candidate: e.candidate.toJSON() });
+    };
+    pc.onicegatheringstatechange = () => {
+      if (pc.iceGatheringState !== 'complete') return;
+      try {
+        const sdp = pc.localDescription && pc.localDescription.sdp || '';
+        const kinds = {};
+        for (const line of sdp.split('\n')) {
+          const m = /a=candidate:.* typ (\w+)/.exec(line);
+          if (m) kinds[m[1]] = (kinds[m[1]] || 0) + 1;
+        }
+        log(`观众 ${id} 候选：` + (Object.entries(kinds).map(([k, v]) => `${k}×${v}`).join(' ') || '无'));
+      } catch (_) {}
+    };
+    pc.onconnectionstatechange = () => {
+      log(`观众 ${id}: ${pc.connectionState}`);
+      if (pc.connectionState === 'connected') {
+        applyQuality(pc, p.quality);
+        // 刚开抓屏时 getSettings() 可能还停在请求值，等真实帧尺寸落定后再校一次
+        setTimeout(() => { if (peers.get(id) === p && p.pc === pc) applyQuality(pc, p.quality); }, 1000);
+      }
+      if (pc.connectionState === 'failed') {
+        switchToRelay(id, '打洞失败');
+      }
+    };
+
+    // 9 秒还没连上就不要再耗了，直接走中继
+    setTimeout(() => {
+      if (peers.get(id) === p && p.pc === pc && pc.connectionState !== 'connected') {
+        switchToRelay(id, '超时未连上');
+      }
+    }, 9000);
+
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      wsSend({ type: 'offer', to: id, sdp: pc.localDescription });
+    } catch (e) {
+      log(`发起协商失败 ${id}: ${e.message}`);
+    }
+  }
+
+  async function applyQuality(pc, level) {
+    if (!pc || pc.signalingState === 'closed') return;
+    const sender = pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+    if (!sender) return;
+    const cfg = QUALITY[level] || QUALITY.auto;
+    const fix = (pc.__p && pc.__p.scaleFix) || 1;
+    let params;
+    try { params = sender.getParameters(); } catch (_) { return; }
+    if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+    const enc = params.encodings[0];
+    const settings = (track && track.getSettings()) || {};
+    const srcH = settings.height || 1080;
+    enc.active = true;
+    enc.maxBitrate = cfg.max;
+    enc.maxFramerate = cfg.fps;
+    enc.scaleResolutionDownBy = cfg.h && srcH > cfg.h ? (srcH / cfg.h) * fix : Math.max(1, fix);
+    try { params.degradationPreference = cfg.deg; } catch (_) {}
+    try { await sender.setParameters(params); } catch (e) { log('调档失败：' + e.message); }
+  }
+
+  /* ------------------------------------------------------------ 中继模式 */
+  // 两条路：
+  //   ① H.264（WebCodecs 硬编）—— 720p60 只要 5Mbps，画质和帧率都能保住
+  //   ② 逐帧图片（JPEG）—— 对方浏览器不支持 WebCodecs 时兜底
+
+  const H264_PRESETS = {
+    auto:   { w: 1280, h: 720,  fps: 60, bitrate: 5000000 },
+    source: { w: 1920, h: 1080, fps: 60, bitrate: 10000000 },
+    h1080:  { w: 1920, h: 1080, fps: 60, bitrate: 7000000 },
+    h720:   { w: 1280, h: 720,  fps: 60, bitrate: 5000000 },
+    h480:   { w: 854,  h: 480,  fps: 60, bitrate: 2500000 },
+  };
+
+  // 图片模式的档位（帧率优先，靠小尺寸换帧率）
+  const RELAY_PRESETS = {
+    auto:   { w: 640,  h: 360,  fps: 60, q: 0.55 },
+    source: { w: 1920, h: 1080, fps: 10, q: 0.70 },
+    h1080:  { w: 1600, h: 900,  fps: 14, q: 0.66 },
+    h720:   { w: 1280, h: 720,  fps: 24, q: 0.62 },
+    h480:   { w: 854,  h: 480,  fps: 40, q: 0.55 },
+  };
+
+  const RELAY = { maxW: 640, maxH: 360, fps: 60, q: 0.55 };
+  let relayLevel = 'auto';
+  let relayTransport = 'auto';   // 'auto' | 'h264' | 'image'
+  let h264Codec = '';
+  let videoEncoder = null;
+  let h264W = 0;
+  let h264H = 0;
+  let h264Fps = 60;
+  let h264Bitrate = 6000000;
+  let needKey = true;
+
+  function applyRelayLevel(level) {
+    const lv = RELAY_PRESETS[level] ? level : 'auto';
+    relayLevel = lv;
+
+    const img = RELAY_PRESETS[lv];
+    RELAY.maxW = img.w;
+    RELAY.maxH = img.h;
+    RELAY.q = img.q;
+    RELAY.fps = img.fps;
+
+    const h = H264_PRESETS[lv];
+    h264Fps = h.fps;
+    h264Bitrate = h.bitrate;
+
+    if (videoEncoder && videoEncoder.state === 'configured') {
+      scheduleEncoderRebuild();
+    } else if (relayTransport === 'image') {
+      // 图片模式的分辨率跟着走
+      RELAY.maxW = img.w;
+      RELAY.maxH = img.h;
+    }
+    restartPump();
+  }
+
+  function restartPump() {
+    if (relayTimer) {
+      clearInterval(relayTimer);
+      relayTimer = null;
+    }
+    if (relayRunning) startRelayPump();
+  }
+
+  function setRelaySize(maxW) {
+    if (maxW === RELAY.maxW) return;
+    RELAY.maxW = maxW;
+    RELAY.maxH = Math.round(maxW * 9 / 16);
+  }
+
+  function setRelayFps(fps) {
+    if (fps === RELAY.fps) return;
+    RELAY.fps = fps;
+    restartPump();
+  }
+
+  function adaptRelay() {
+    if (!relayTimer || !ws || ws.readyState !== 1) return;
+    const ceil = RELAY_PRESETS[relayLevel] || RELAY_PRESETS.auto;
+    const idle = ws.bufferedAmount < 120000;
+
+    if (relayTransport === 'h264') {
+      // H.264 只要调码率：堵了就降，空了就回升
+      const hPreset = H264_PRESETS[relayLevel] || H264_PRESETS.auto;
+      if (ws.bufferedAmount > 300000 && h264Bitrate > 1500000) {
+        reconfigureEncoder(h264W, h264H, Math.round(h264Bitrate * 0.8));
+      } else if (idle && ws.bufferedAmount < 40000 && h264Bitrate < hPreset.bitrate) {
+        reconfigureEncoder(h264W, h264H, Math.min(hPreset.bitrate, Math.round(h264Bitrate * 1.15)));
+      }
+      if (ws.bufferedAmount > 260000) setRelayFps(Math.max(20, RELAY.fps - 8));
+      else setRelayFps(h264Fps);
+      return;
+    }
+
+    const heavy = idle && relayRate > 8000;   // 带宽吃太多
+    const slow = encodeMs > 12;               // 编码跟不上
+    const roomy = !heavy && !slow && encodeMs > 0 && encodeMs < 6 && relayRate < 5000;
+
+    if (slow && RELAY.maxW > 480) {
+      setRelaySize(Math.max(480, Math.round(RELAY.maxW * 0.8 / 2) * 2));
+    } else if (heavy) {
+      if (RELAY.q > 0.28) {
+        RELAY.q = Math.max(0.28, +(RELAY.q - 0.05).toFixed(2));
+      } else if (RELAY.maxW > 400) {
+        setRelaySize(Math.max(400, Math.round(RELAY.maxW * 0.85 / 2) * 2));
+      }
+    } else if (roomy) {
+      if (RELAY.q < ceil.q) {
+        RELAY.q = Math.min(ceil.q, +(RELAY.q + 0.04).toFixed(2));
+      } else if (RELAY.maxW < ceil.w) {
+        setRelaySize(Math.min(ceil.w, Math.round(RELAY.maxW * 1.1 / 2) * 2));
+      }
+    }
+
+    if (ws.bufferedAmount > 260000) {
+      setRelayFps(Math.max(8, RELAY.fps - 6));
+    } else if (encodeMs > 0) {
+      const byEncode = Math.floor(1000 / Math.max(11, encodeMs + 2));
+      setRelayFps(Math.min(ceil.fps, Math.max(8, byEncode)));
+    }
+  }
+  setInterval(adaptRelay, 1500);
+
+  let relayVideo = null;
+  let relayCanvas = null;
+  let relayCtx = null;
+  let relayMime = 'image/jpeg';
+  let relayTimer = null;
+  let relayBusy = false;
+  let relayReady = false;
+
+  function pickRelayMime() {
+    const forced = new URLSearchParams(location.search).get('mime');
+    if (forced === 'webp' || forced === 'jpeg') return 'image/' + forced;
+    // JPEG 编码只要 3~4ms，60 帧档靠它才跑得动；WebP 更省带宽但编码慢一倍
+    return 'image/jpeg';
+  }
+
+  async function ensureRelay() {
+    if (!relayVideo) {
+      relayVideo = document.createElement('video');
+      relayVideo.muted = true;
+      relayVideo.playsInline = true;
+      relayVideo.autoplay = true;
+    }
+    if (relayCanvas) return;
+    relayCanvas = document.createElement('canvas');
+    relayCtx = relayCanvas.getContext('2d', { alpha: false });
+    relayMime = pickRelayMime();
+    relayReady = true;
+  }
+
+  function kickRelayVideo() {
+    if (!relayVideo || !stream) return;
+    if (relayVideo.srcObject !== stream) relayVideo.srcObject = stream;
+    if (relayVideo.paused) relayVideo.play().catch(() => {});
+  }
+
+  function startRelayPump() {
+    relayRunning = true;
+    if (relayTimer) return;
+    const fn = relayTransport === 'h264' ? h264Pump : imagePump;
+    relayTimer = setInterval(fn, Math.max(4, Math.floor(1000 / Math.max(1, RELAY.fps))));
+  }
+
+  function stopRelayPump() {
+    relayRunning = false;
+    if (relayTimer) clearInterval(relayTimer);
+    relayTimer = null;
+    relayBusy = false;
+    if (relayVideo) { try { relayVideo.srcObject = null; } catch (_) {} }
+    if (videoEncoder && videoEncoder.state !== 'closed') {
+      try { videoEncoder.close(); } catch (_) {}
+    }
+    videoEncoder = null;
+    relayTransport = 'auto';
+  }
+
+  /* ---------------- H.264 编码 ---------------- */
+
+  function encoderConfig() {
+    return {
+      codec: h264Codec,
+      width: h264W,
+      height: h264H,
+      bitrate: h264Bitrate,
+      framerate: h264Fps,
+      latencyMode: 'realtime',
+      avc: { format: 'annexb' },
+    };
+  }
+
+  async function pickH264Codec(w, h, fps) {
+    if (typeof VideoEncoder === 'undefined') return null;
+    const px = w * h * fps;
+    const level = px > 1920 * 1080 * 30 ? '2A' : px > 1280 * 720 * 60 ? '28' : '1F';
+    const cands = [`avc1.4D00${level}`, `avc1.6400${level}`, `avc1.42E0${level}`, 'avc1.4D401F', 'avc1.42E01F'];
+    for (const codec of cands) {
+      try {
+        const r = await VideoEncoder.isConfigSupported({
+          codec, width: w, height: h, bitrate: h264Bitrate, framerate: fps,
+          latencyMode: 'realtime', avc: { format: 'annexb' },
+        });
+        if (r && r.supported) return codec;
+      } catch (_) { /* 试下一个 */ }
+    }
+    return null;
+  }
+
+  async function ensureEncoder() {
+    if (typeof VideoEncoder === 'undefined') return false;
+    const preset = H264_PRESETS[relayLevel] || H264_PRESETS.auto;
+    const vw = (relayVideo && relayVideo.videoWidth) || 1920;
+    const vh = (relayVideo && relayVideo.videoHeight) || 1080;
+    const s = Math.min(1, preset.w / vw, preset.h / vh);
+    h264W = Math.max(2, Math.round(vw * s / 2) * 2);
+    h264H = Math.max(2, Math.round(vh * s / 2) * 2);
+    h264Fps = preset.fps;
+    h264Bitrate = preset.bitrate;
+    RELAY.fps = preset.fps;
+
+    // 分辨率变了，level 也得跟着变，否则 Chrome 会拒绝配置
+    const codec = await pickH264Codec(h264W, h264H, h264Fps);
+    if (!codec) return false;
+    h264Codec = codec;
+
+    if (videoEncoder && videoEncoder.state !== 'closed') {
+      try { videoEncoder.close(); } catch (_) {}
+    }
+    videoEncoder = new VideoEncoder({
+      output: (chunk) => {
+        if (!ws || ws.readyState !== 1) return;
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        const out = new Uint8Array(9 + data.length);
+        const dv = new DataView(out.buffer);
+        out[0] = chunk.type === 'key' ? 1 : 0;
+        dv.setUint32(1, (chunk.timestamp >>> 0), true);
+        dv.setUint32(5, data.length, true);
+        out.set(data, 9);
+        ws.send(out.buffer);
+        relaySent += out.byteLength;
+        relayFrames++;
+      },
+      error: (e) => {
+        log('H.264 编码出错：' + (e && e.message));
+        fallbackToImages();
+      },
+    });
+    videoEncoder.configure(encoderConfig());
+    needKey = true;
+    return true;
+  }
+
+  function reconfigureEncoder(w, h, bitrate) {
+    if (!videoEncoder || videoEncoder.state !== 'configured') return;
+    if (bitrate) h264Bitrate = bitrate;
+    try {
+      videoEncoder.configure(encoderConfig());
+      needKey = true;
+    } catch (e) {
+      log('重配编码器失败：' + e.message);
+    }
+  }
+
+  let rebuildTimer = null;
+  function scheduleEncoderRebuild() {
+    if (rebuildTimer) clearTimeout(rebuildTimer);
+    rebuildTimer = setTimeout(async () => {
+      rebuildTimer = null;
+      if (!relayRunning || relayTransport !== 'h264') return;
+      const ok = await ensureEncoder();
+      if (!ok) await fallbackToImages();
+    }, 200);
+  }
+
+  async function h264Pump() {
+    if (relayBusy || !stream) return;
+    if (!videoEncoder || videoEncoder.state !== 'configured') return;
+    if (!ws || ws.readyState !== 1) return;
+    if (ws.bufferedAmount > 300000) return; // 堵了就少送一帧
+    if (!relayVideo || !relayVideo.videoWidth) { kickRelayVideo(); return; }
+    relayBusy = true;
+    try {
+      if (relayCanvas.width !== h264W || relayCanvas.height !== h264H) {
+        relayCanvas.width = h264W;
+        relayCanvas.height = h264H;
+      }
+      relayCtx.drawImage(relayVideo, 0, 0, h264W, h264H);
+      const frame = new VideoFrame(relayCanvas, { timestamp: Math.round(performance.now()) & 0xffffffff });
+      videoEncoder.encode(frame, { keyFrame: needKey });
+      needKey = false;
+      frame.close();
+    } catch (_) {
+      /* 单帧失败无所谓 */
+    } finally {
+      relayBusy = false;
+    }
+  }
+
+  async function fallbackToImages() {
+    relayTransport = 'image';
+    if (videoEncoder && videoEncoder.state !== 'closed') {
+      try { videoEncoder.close(); } catch (_) {}
+    }
+    videoEncoder = null;
+    applyRelayLevel(relayLevel);
+    for (const [id, p] of peers) {
+      if (p.relay) wsSend({ type: 'mode', to: id, mode: 'relay', mime: relayMime });
+    }
+    restartPump();
+    log('对方不支持 H.264 解码，退回逐帧图片模式');
+  }
+
+  /* ---------------- 图片编码 ---------------- */
+
+  async function imagePump() {
+    if (relayBusy || !relayReady || !stream) return;
+    if (!ws || ws.readyState !== 1) return;
+    // 队列一长就直接丢帧，绝不排队——排队就等于延迟无限涨
+    if (ws.bufferedAmount > 320000) return;
+    if (!relayVideo || !relayVideo.videoWidth) { kickRelayVideo(); return; }
+    relayBusy = true;
+    const t0 = performance.now();
+    try {
+      const vw = relayVideo.videoWidth;
+      const vh = relayVideo.videoHeight;
+      const scale = Math.min(1, RELAY.maxW / vw, RELAY.maxH / vh);
+      const w = Math.max(2, Math.round(vw * scale));
+      const h = Math.max(2, Math.round(vh * scale));
+      if (relayCanvas.width !== w || relayCanvas.height !== h) {
+        relayCanvas.width = w;
+        relayCanvas.height = h;
+      }
+      relayCtx.drawImage(relayVideo, 0, 0, w, h);
+      const blob = await new Promise((r) => relayCanvas.toBlob(r, relayMime, RELAY.q));
+      if (!blob) {
+        if (++relayNull >= 3 && relayMime !== 'image/jpeg') {
+          relayMime = 'image/jpeg';
+          relayNull = 0;
+          log('WebP 编码不可用，改用 JPEG');
+        }
+        return;
+      }
+      relayNull = 0;
+      const buf = await blob.arrayBuffer();
+      ws.send(buf);
+      relaySent = (relaySent || 0) + buf.byteLength;
+      relayFrames++;
+      encodeMs = encodeMs ? encodeMs * 0.7 + (performance.now() - t0) * 0.3 : (performance.now() - t0);
+    } catch (_) {
+      /* 单帧失败无所谓，下一帧再来 */
+    } finally {
+      relayBusy = false;
+    }
+  }
+
+  let relaySent = 0;
+  let relayFrames = 0;
+  let encodeMs = 0;
+  let relayNull = 0;
+  let relayRunning = false;
+
+  async function switchToRelay(id, reason) {
+    const p = peers.get(id);
+    if (!p) return;
+    if (!track || !stream) {
+      log(`观众 ${id} 请求中继，但本机还没开始共享`);
+      wsSend({ type: 'relay-idle', to: id });
+      return;
+    }
+    await ensureRelay();
+    applyRelayLevel(p.quality);
+    if (p.pc && p.pc.signalingState !== 'closed') {
+      try { p.pc.close(); } catch (_) {}
+    }
+    p.pc = null;
+    p.relay = true;
+    if (relayVideo && relayVideo.srcObject !== stream) {
+      relayVideo.srcObject = stream;
+      relayVideo.play().catch(() => {});
+    }
+
+    if (relayTransport === 'auto') {
+      let ok = false;
+      try {
+        ok = videoEncoder && videoEncoder.state === 'configured' ? true : await ensureEncoder();
+      } catch (e) {
+        log('编码器初始化失败：' + e.message);
+      }
+      relayTransport = ok ? 'h264' : 'image';
+      if (!ok) log(`本机 H.264 编码不可用（${typeof VideoEncoder === 'undefined' ? '浏览器没有 WebCodecs' : '编码器拒绝配置'}），改用图片模式`);
+    }
+
+    if (relayTransport === 'h264') {
+      wsSend({ type: 'mode', to: id, mode: 'relay', transport: 'h264', codec: h264Codec, w: h264W, h: h264H });
+    } else {
+      wsSend({ type: 'mode', to: id, mode: 'relay', mime: relayMime });
+    }
+    startRelayPump();
+    log(`观众 ${id} 改用中继（${relayTransport === 'h264' ? 'H.264 ' + h264W + 'x' + h264H : '逐帧图片'}）${reason ? '：' + reason : ''}`);
+    render();
+  }
+
+  /* ------------------------------------------------------------ 渲染 */
+
+  function render() {
+    countEl.textContent = String(peers.size);
+    if (!peers.size) {
+      viewersEl.innerHTML = '<div class="empty">还没有人连接</div>';
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const [id, p] of peers) {
+      const row = document.createElement('div');
+      row.className = 'viewer';
+
+      const name = document.createElement('span');
+      name.textContent = id + (p.mobile ? ' · 手机' : ' · 电脑');
+      name.className = 'id';
+
+      const state = document.createElement('span');
+      state.className = 'tag' + ((p.relay || (p.pc && p.pc.connectionState === 'connected')) ? ' live' : '');
+      state.textContent = p.relay ? '中继' : (p.pc ? pcStateText(p.pc) : '等待');
+
+      const sel = document.createElement('select');
+      for (const [k, v] of Object.entries(QUALITY)) {
+        const o = document.createElement('option');
+        o.value = k;
+        o.textContent = v.label;
+        if (k === p.quality) o.selected = true;
+        sel.append(o);
+      }
+      sel.onchange = () => { p.quality = sel.value; p.scaleFix = 1; p.badTicks = 0; applyQuality(p.pc, p.quality); };
+
+      const stat = document.createElement('span');
+      stat.className = 'stat';
+      if (p.relay) {
+        stat.textContent = `中继 ${relayRate.toFixed(1)}Mbps · ${relayFrames}帧`;
+      } else {
+        stat.textContent = p.pc && p.pc.connectionState === 'connected'
+          ? `${p.w}x${p.h} ${p.fps}fps ${(p.kbps / 1000).toFixed(1)}Mbps${p.codec ? ' ' + p.codec : ''}${p.pair ? ' · ' + p.pair : ''}${p.qlr && p.qlr !== 'none' ? ' [' + p.qlr + ']' : ''}`
+          : '';
+      }
+
+      const kick = document.createElement('button');
+      kick.className = 'kick';
+      kick.textContent = '断开';
+      kick.onclick = () => {
+        if (p.pc) { try { p.pc.close(); } catch (_) {} }
+        wsSend({ type: 'kick', to: id });
+        peers.delete(id);
+        log(`已断开观众 ${id}`);
+        render();
+      };
+
+      row.append(name, state, sel, stat, kick);
+      frag.append(row);
+    }
+    viewersEl.replaceChildren(frag);
+  }
+
+  function pcStateText(pc) {
+    return {
+      new: '等待', connecting: '连接中', connected: '已连接',
+      disconnected: '断开中', failed: '失败', closed: '已关闭',
+    }[pc.connectionState] || pc.connectionState;
+  }
+
+  /* ------------------------------------------------------------ 统计 */
+
+  let relayRate = 0;
+  let relaySentLast = null;
+  let relaySentT = 0;
+
+  async function tick() {
+    const nowT = performance.now();
+    if (relaySentLast != null && nowT > relaySentT) {
+      relayRate = Math.max(0, (relaySent - relaySentLast) * 8 / ((nowT - relaySentT) / 1000) / 1000);
+    }
+    relaySentLast = relaySent;
+    relaySentT = nowT;
+
+    for (const [id, p] of peers) {
+      if (!p.pc || p.pc.connectionState !== 'connected') continue;
+      let report;
+      try { report = await p.pc.getStats(); } catch (_) { continue; }
+
+      const codecs = new Map();
+      report.forEach((r) => { if (r.type === 'codec') codecs.set(r.id, r.mimeType || ''); });
+
+      report.forEach((r) => {
+        if (r.type === 'candidate-pair' && (r.state === 'succeeded' || r.nominated)) {
+          const local = report.get(r.localCandidateId);
+          if (local) p.pair = local.candidateType + '/' + (local.protocol || '');
+        }
+      });
+
+      report.forEach((r) => {
+        if (r.type === 'outbound-rtp' && r.kind === 'video' && !r.isRemote) {
+          p.fps = Math.round(r.framesPerSecond || 0);
+          p.w = r.frameWidth || 0;
+          p.h = r.frameHeight || 0;
+          p.qlr = r.qualityLimitationReason || '';
+          p.sentBytes = r.bytesSent || 0;
+          const mime = codecs.get(r.codecId);
+          if (mime) p.codec = mime.replace('video/', '').toUpperCase();
+          const now = performance.now();
+          if (p._t && p._bytes != null) {
+            const dt = (now - p._t) / 1000;
+            if (dt > 0) p.kbps = Math.max(0, (r.bytesSent - p._bytes) * 8 / dt / 1000);
+          }
+          p._t = now;
+          p._bytes = r.bytesSent;
+
+          // 分辨率纠偏：实测输出和所选档位差得太多时，按比例修正一次
+          const cfg = QUALITY[p.quality];
+          const target = cfg && cfg.h;
+          if (target && p.h > 0) {
+            const err = p.h / target;
+            if (err < 0.85 || err > 1.18) {
+              p.badTicks = (p.badTicks || 0) + 1;
+              if (p.badTicks >= 2 && p.scaleFix > 0) {
+                p.scaleFix = Math.min(5, Math.max(0.2, p.scaleFix * err));
+                p.badTicks = 0;
+                applyQuality(p.pc, p.quality);
+              }
+            } else {
+              p.badTicks = 0;
+            }
+          }
+        }
+      });
+    }
+    render();
+  }
+  setInterval(tick, 1000);
+
+  window.addEventListener('beforeunload', () => { reloading = true; });
+
+  // 调试用句柄（浏览器控制台可看状态）
+  window.__sh = {
+    get peers() { return peers; },
+    get track() { return track; },
+    get wsOpen() { return !!ws && ws.readyState === 1; },
+    get relayStats() { return { encodeMs: Math.round(encodeMs), fps: RELAY.fps, w: RELAY.maxW, mime: relayMime, bytes: relaySent, frames: relayFrames, transport: relayTransport }; },
+  };
+
+  /* ---------------- 观众与画质设置 ---------------- */
+
+  const SET_KEY = 'plaincast_settings';
+  const alloc = { maxViewers: 6, uplink: 30, auto: true };
+
+  function loadSettings() {
+    try {
+      const v = JSON.parse(localStorage.getItem(SET_KEY) || '{}');
+      if (Number.isFinite(v.maxViewers)) alloc.maxViewers = v.maxViewers;
+      if (Number.isFinite(v.uplink)) alloc.uplink = v.uplink;
+      if (typeof v.auto === 'boolean') alloc.auto = v.auto;
+    } catch (_) {}
+    $('#maxViewers').value = alloc.maxViewers;
+    $('#uplink').value = String(alloc.uplink);
+    $('#autoAlloc').checked = alloc.auto;
+  }
+
+  function saveSettings() {
+    try { localStorage.setItem(SET_KEY, JSON.stringify(alloc)); } catch (_) {}
+  }
+
+  async function pushMaxViewers() {
+    try {
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ maxViewers: alloc.maxViewers }),
+      });
+    } catch (_) {}
+  }
+
+  function levelFor(budgetMbps) {
+    if (budgetMbps >= 8) return 'h1080';
+    if (budgetMbps >= 5) return 'h720';
+    return 'h480';
+  }
+
+  function applyAllocation() {
+    const n = Math.max(1, peers.size);
+    const per = alloc.uplink / n;
+    const level = levelFor(per);
+    const label = (QUALITY[level] || QUALITY.auto).label;
+    $('#allocInfo').textContent =
+      `当前 ${peers.size} 位观众 · 每人可用约 ${per.toFixed(1)} Mbps → ${label} 档` +
+      (alloc.auto ? '' : '（自动分配已关闭）');
+    if (!alloc.auto) return;
+    for (const [id, p] of peers) {
+      if (p.manual) continue;
+      if (p.quality === level) continue;
+      p.quality = level;
+      if (p.relay) applyRelayLevel(level);
+      else applyQuality(p.pc, level);
+    }
+  }
+
+  $('#maxViewers').onchange = () => {
+    const n = Math.min(50, Math.max(1, Math.round(Number($('#maxViewers').value) || 6)));
+    $('#maxViewers').value = n;
+    alloc.maxViewers = n;
+    saveSettings();
+    pushMaxViewers();
+  };
+  $('#uplink').onchange = () => { alloc.uplink = Number($('#uplink').value); saveSettings(); applyAllocation(); };
+  $('#autoAlloc').onchange = () => { alloc.auto = $('#autoAlloc').checked; saveSettings(); applyAllocation(); };
+
+  loadSettings();
+  applyAllocation();
+  pushMaxViewers();
+
+  $('#btnCopy').onclick = copyShareLink;
+
+  boot();
+})();
+</script>
+</body>
+</html>

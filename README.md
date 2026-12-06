@@ -1,5 +1,7 @@
 # PlainCast
 
+**English** · [中文说明](README.zh-CN.md)
+
 Share your screen with anyone — they open a link and watch. **No client app for viewers, no server to rent.**
 
 - **Host**: runs on Windows, starts a local service with one double-click

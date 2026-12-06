@@ -1,5 +1,7 @@
 # PlainCast
 
+[English](README.md) · **中文**
+
 [English](README.md) · 中文
 
 把一块屏幕分享给任何人——对方点开链接就能看，**不用装客户端、不用买服务器**。

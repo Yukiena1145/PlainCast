@@ -1,109 +1,112 @@
 # PlainCast
 
-把一块屏幕分享给任何人——对方点开链接就能看，**不用装客户端、不用买服务器**。
+Share your screen with anyone — they open a link and watch. **No client app for viewers, no server to rent.**
 
-- 主播端：Windows 桌面上双击运行，起一个本地服务
-- 观看端：任何设备的浏览器，打开网址即可
-- 传输：优先 P2P 直连，连不上自动切中继（H.264 over WebSocket）
+- **Host**: runs on Windows, starts a local service with one double-click
+- **Viewer**: any device with a browser, just open the URL
+- **Transport**: WebRTC peer-to-peer first, automatic fallback to H.264-over-WebSocket relay
 
-## 特性
+[中文说明](README.zh-CN.md) · English
+
+## Features
 
 | | |
 |---|---|
-| 画质 | 直连 1080p60，中继 720p60（WebCodecs 硬件编码 H.264） |
-| 延迟 | 直连 100–300ms，中继 300–800ms |
-| 音频 | 支持共享系统声音（观看端需点一次开启） |
-| 缩放 | 双指捏合 1–6×，双击切换，单指拖动平移 |
-| 多人 | 每个观众独立码率，按人数自动分配清晰度 |
-| 部署 | 零依赖第三方服务，自带局域网 / IPv6 / 隧道三种通路 |
+| Quality | 1080p60 direct, 720p60 relay (hardware H.264 via WebCodecs) |
+| Latency | 100–300 ms direct, 300–800 ms relay |
+| Audio | System audio supported (viewer taps once to enable) |
+| Zoom | Pinch 1–6×, double-tap toggle, drag to pan |
+| Multi-viewer | Independent bitrate per viewer, quality auto-allocated by viewer count |
+| Deployment | No third-party service required: LAN, IPv6 or tunnel |
 
-## 快速开始
+## Quick start
 
 ```bash
 npm install
 node launch.js
 ```
 
-浏览器会自动打开操作台 `http://127.0.0.1:8444`，点「开始共享」，把二维码或链接发给对方。
+The console opens at `http://127.0.0.1:8444`. Click **开始共享** (Start sharing), pick a screen, then send the QR code or link to your viewers.
 
-需要 Node.js 18+。
+Requires Node.js 18+.
 
-## 观看端怎么连进来
+## How viewers reach you
 
-PlainCast 本身只监听本机端口，能不能被外面连上取决于你的网络。程序会同时给出三种地址：
+PlainCast only listens on your machine. Whether the outside world can reach it depends on your network, so the console prints three addresses:
 
-| 通路 | 适用场景 | 说明 |
+| Path | When to use | Notes |
 |---|---|---|
-| 局域网 | 同一个路由器下 | 最快，延迟 40–80ms |
-| IPv6 | 双方都有公网 IPv6 | 无需任何配置，跨省可用 |
-| 隧道 | 上面两条都不通 | 程序自动用 SSH 反向隧道开一条公网地址 |
-| 端口映射 | 路由器可配置 | 最稳，一次配置永久有效 |
+| LAN | Same router | Fastest, 40–80 ms |
+| IPv6 | Both sides have public IPv6 | No configuration, works across cities |
+| Tunnel | Neither of the above | An SSH reverse tunnel is opened automatically |
+| Port forward | Router is configurable | Most stable, one-time setup |
 
-隧道用的是免费公共服务，**掉线后网址会变**，程序会自动重连并提示新地址。要固定网址，建议自己配端口映射或用自建隧道。
+The tunnel uses a free public relay, so **the hostname changes after a reconnect**. The app reconnects automatically and prints the new address. For a stable URL, set up port forwarding or your own tunnel.
 
-## 配置
+## Configuration
 
-### 操作台里的设置
+### In the console UI
 
-- **最多观众**（1–50）：超过后新观众收到「观众已满」
-- **你的上行带宽**：用于自动分配清晰度
-- **按人数自动分配**：每人可用 = 上行 ÷ 人数，≥8Mbps 给 1080p、≥5Mbps 给 720p、否则 480p
+- **Max viewers** (1–50): further viewers get "观众已满"
+- **Your upload bandwidth**: used for quality allocation
+- **Auto-allocate**: budget per viewer = upload ÷ viewers; ≥8 Mbps → 1080p, ≥5 Mbps → 720p, otherwise 480p
 
-某个观众在自己手机上手动改了清晰度后，不会被自动分配覆盖。
+A viewer who picks a quality manually keeps it and is skipped by auto-allocation.
 
-### 环境变量
+### Environment variables
 
-| 变量 | 默认 | 说明 |
+| Variable | Default | Purpose |
 |---|---|---|
-| `SH_HTTP_PORT` | 8444 | 操作台端口（仅本机） |
-| `SH_HTTPS_PORT` | 8443 | 观看页 HTTPS 端口 |
-| `SH_COMPAT_PORT` | 8445 | 观看页 HTTP 端口（无证书警告） |
-| `SH_STUN_PORT` | 3478 | 内置 STUN 端口 |
-| `SH_MAX_VIEWERS` | 6 | 观众上限 |
-| `SH_PUBLIC_URL` | 空 | 指定公网地址（配合隧道） |
-| `SH_NO_OPEN` | 空 | 设为 1 则启动时不打开浏览器 |
+| `SH_HTTP_PORT` | 8444 | Console port (loopback only) |
+| `SH_HTTPS_PORT` | 8443 | Viewer HTTPS port |
+| `SH_COMPAT_PORT` | 8445 | Viewer HTTP port (no certificate warning) |
+| `SH_STUN_PORT` | 3478 | Built-in STUN port |
+| `SH_MAX_VIEWERS` | 6 | Viewer cap |
+| `SH_PUBLIC_URL` | empty | Public URL to advertise (used with a tunnel) |
+| `SH_NO_OPEN` | empty | Set to 1 to skip opening the browser |
 
-## 工作原理
+## How it works
 
 ```
-主播端浏览器 (localhost)                观看端浏览器
-   │  getDisplayMedia 抓屏
-   │  WebCodecs 编码 H.264
-   ├──────────── WebRTC P2P ────────────→ 视频直连（最优先）
+Host browser (localhost)                Viewer browser
+   │  getDisplayMedia capture
+   │  WebCodecs H.264 encode
+   ├──────────── WebRTC P2P ────────────→  direct video (preferred)
    │
-   └── WebSocket ──→ 本地服务 ──→ 隧道 ──→ H.264 分片 → 中继播放
+   └── WebSocket ──→ local server ──→ tunnel ──→ H.264 chunks → canvas playback
                        ↑
-                  信令 / 二维码 / 访问码
+              signaling / QR / access token
 ```
 
-- 服务端只做三件事：发页面、转发几条协商消息、转发中继帧
-- 视频从不经过第三方，除非走隧道兜底
-- 访问码存在 `data/token.txt`，重启后不变
+- The server only serves pages, relays a handful of signaling messages, and forwards relay frames
+- Video never touches a third party unless the tunnel fallback is used
+- The access token is stored in `data/token.txt` and survives restarts
 
-## 打包成安装包
+## Building the installer
 
-需要 [NSIS](https://nsis.sourceforge.io/)：
+Requires [NSIS](https://nsis.sourceforge.io/):
 
 ```bash
-# 1. 准备 payload（应用文件 + node.exe）
-# 2. 编译
+# 1. stage the payload (app files + node.exe)
+# 2. compile
 makensis installer/plaincast.nsi
 ```
 
-## 已知限制
+## Known limitations
 
-- **带宽是硬上限**：N 个观众 = N 份上行，1080p 每人约 8Mbps
-- **免费隧道不稳定**，重连后网址会变
-- **中继模式没有声音**（音频只走 WebRTC 直连）
-- Windows 捕获系统声音需要选「整个屏幕」并勾选共享音频
-- 消费级显卡的硬件编码并发通常 2–5 路，超了会转 CPU 编码
+- **Bandwidth is the hard cap**: N viewers means N times the upload; 1080p is ~8 Mbps each
+- **Free tunnels are not stable**; the URL changes after a reconnect
+- **No audio in relay mode** (audio is WebRTC-only)
+- Windows system-audio capture requires sharing the *entire screen* and ticking "share audio"
+- Consumer GPUs usually allow 2–5 concurrent hardware encodes; beyond that it falls back to CPU
+- **The UI is currently Chinese-only**; an English UI is welcome as a contribution
 
-## 关于立绘
+## Artwork
 
-`public/character.webp` 是界面装饰用的角色立绘，**版权归原作者，不适用 MIT**（见 [NOTICE](NOTICE)）。
+`public/character.webp` is a decorative character illustration. **Its copyright belongs to the original artist and is not covered by the MIT license** (see [NOTICE](NOTICE)).
 
-想换成自己的图：替换 `public/character.webp` 即可（建议 720×720、透明背景 WebP）。删掉这张图也不影响任何功能，页面会自动不显示装饰。
+To use your own: replace that file (720×720, transparent WebP works best). Deleting it is fine too — the page simply renders without the decoration.
 
 ## License
 
-MIT，见 [LICENSE](LICENSE)。
+MIT — see [LICENSE](LICENSE).

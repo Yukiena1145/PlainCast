@@ -1,21 +1,24 @@
 'use strict';
 // PlainCast 启动器
 //
-//   1. 开公网通道：优先 SSH 反向隧道（serveo），可选 Cloudflare 隧道
-//   2. 拿到公网网址后启动共享服务，二维码和「复制」按钮都指向它
-//   3. 通道断了自动重连；重连后重启服务并更新网址
+// 每台电脑第一次运行会：
+//   1. 生成一个这台机器专属的 SSH 密钥（tools/serveo_key）
+//   2. 生成一个专属名字（data/machine.json），例如 plaincast-a1b2c3d4
+//   3. 用「名字@serveo.net」连隧道 —— 名字注册过的话，网址永久固定
 //
-// 想让网址固定不变（不再每次重连都换域名）：
-//   设 SH_SERVEO_NAME=你注册的名字，见 docs/固定网址.md
+// 名字没注册时会自动退回随机地址，功能不受影响，只是网址会变。
 
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const net = require('net');
+const os = require('os');
+const crypto = require('crypto');
 
 const ROOT = __dirname;
 const CF = path.join(ROOT, 'tools', 'cloudflared.exe');
 const KEY = path.join(ROOT, 'tools', 'serveo_key');
+const MACHINE = path.join(ROOT, 'data', 'machine.json');
 const URL_FILE = path.join(ROOT, 'public-url.txt');
 
 let tunnel = null;
@@ -24,8 +27,53 @@ let publicUrl = '';
 let closing = false;
 let restarting = false;
 let opened = false;
+let machine = null;
 
-function log(msg) { console.log(msg); }
+const log = (m) => console.log(m);
+
+/* ---------------- 机器身份 ---------------- */
+
+function loadMachine() {
+  try {
+    if (fs.existsSync(MACHINE)) return JSON.parse(fs.readFileSync(MACHINE, 'utf8'));
+  } catch (_) {}
+  return null;
+}
+
+function makeName() {
+  const h = os.hostname().replace(/[^a-zA-Z0-9]/g, '').toLowerCase().slice(0, 8) || 'pc';
+  const r = crypto.randomBytes(3).toString('hex');
+  return 'plaincast-' + h + '-' + r;
+}
+
+function ensureKey() {
+  if (fs.existsSync(KEY)) return true;
+  try { fs.mkdirSync(path.dirname(KEY), { recursive: true }); } catch (_) {}
+  const r = spawnSync('ssh-keygen', ['-t', 'ed25519', '-f', KEY, '-N', '', '-C', 'plaincast'], {
+    stdio: 'ignore',
+  });
+  return fs.existsSync(KEY) && r.status === 0;
+}
+
+function ensureMachine() {
+  let m = loadMachine();
+  if (!m) {
+    m = { name: makeName(), createdAt: new Date().toISOString() };
+    try {
+      fs.mkdirSync(path.dirname(MACHINE), { recursive: true });
+      fs.writeFileSync(MACHINE, JSON.stringify(m, null, 2));
+    } catch (_) {}
+  }
+  if (process.env.SH_SERVEO_NAME) m.name = process.env.SH_SERVEO_NAME.trim();
+  machine = m;
+  return m;
+}
+
+function pubkey() {
+  try { return fs.readFileSync(KEY + '.pub', 'utf8').trim(); } catch (_) { return ''; }
+}
+
+/* ---------------- 工具 ---------------- */
 
 function portBusy(port) {
   return new Promise((resolve) => {
@@ -50,27 +98,29 @@ function saveUrl(u) {
 
 /* ---------------- 公网通道 ---------------- */
 
-function viaServeo() {
+function serveoArgs(withName) {
+  const args = [
+    '-o', 'StrictHostKeyChecking=no',
+    '-o', 'UserKnownHostsFile=NUL',
+    '-o', 'ServerAliveInterval=15',
+    '-o', 'ServerAliveCountMax=4',
+    '-o', 'TCPKeepAlive=yes',
+    '-o', 'ExitOnForwardFailure=yes',
+  ];
+  if (fs.existsSync(KEY)) args.push('-i', KEY);
+  args.push('-R', '80:localhost:8445');
+  args.push(withName ? machine.name + '@serveo.net' : 'serveo.net');
+  return args;
+}
+
+function tryServeo(withName) {
   return new Promise((resolve) => {
     let done = false;
     const finish = (u) => { if (!done) { done = true; resolve(u); } };
 
-    const name = (process.env.SH_SERVEO_NAME || '').trim();
-    const target = name ? `${name}@serveo.net` : 'serveo.net';
-    const args = [
-      '-o', 'StrictHostKeyChecking=no',
-      '-o', 'UserKnownHostsFile=NUL',
-      '-o', 'ServerAliveInterval=15',
-      '-o', 'ServerAliveCountMax=4',
-      '-o', 'TCPKeepAlive=yes',
-      '-o', 'ExitOnForwardFailure=yes',
-    ];
-    if (fs.existsSync(KEY)) args.push('-i', KEY);
-    args.push('-R', '80:localhost:8445', target);
-
     let proc;
     try {
-      proc = spawn('ssh', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      proc = spawn('ssh', serveoArgs(withName), { stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (_) { finish(''); return; }
 
     tunnel = proc;
@@ -84,7 +134,7 @@ function viaServeo() {
     proc.stderr.on('data', onData);
     proc.on('error', () => finish(''));
     proc.on('exit', () => finish(''));
-    setTimeout(() => finish(''), 25000);
+    setTimeout(() => finish(''), withName ? 20000 : 25000);
   });
 }
 
@@ -93,14 +143,12 @@ function viaCloudflare() {
     if (!fs.existsSync(CF)) { resolve(''); return; }
     let done = false;
     const finish = (u) => { if (!done) { done = true; resolve(u); } };
-
     let proc;
     try {
       proc = spawn(CF, ['tunnel', '--url', 'http://127.0.0.1:8445', '--no-autoupdate'], {
         cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
       });
     } catch (_) { finish(''); return; }
-
     tunnel = proc;
     const onData = (buf) => {
       const m = String(buf).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
@@ -121,7 +169,16 @@ async function openTunnel() {
     if (tunnel) { try { tunnel.kill(); } catch (_) {} }
     tunnel = null;
   }
-  return viaServeo();
+
+  // 先试注册过的固定名字
+  let u = await tryServeo(true);
+  if (u) return u;
+  if (tunnel) { try { tunnel.kill(); } catch (_) {} }
+  tunnel = null;
+
+  // 名字没注册成功，退回随机地址（功能照常，只是网址会变）
+  u = await tryServeo(false);
+  return u;
 }
 
 /* ---------------- 服务 ---------------- */
@@ -130,7 +187,7 @@ function startServer(env) {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
     cwd: ROOT,
     stdio: 'inherit',
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...env, SH_MACHINE_NAME: machine ? machine.name : '' },
   });
   server.on('exit', (code) => {
     if (closing || restarting) return;
@@ -177,7 +234,7 @@ async function watchTunnel() {
     }
     if (closing) return;
     if (!again) {
-      log('[!] 公网通道暂时连不上，只会话内可用；稍后继续重试');
+      log('[!] 公网通道暂时连不上，稍后继续重试');
       continue;
     }
 
@@ -202,12 +259,26 @@ async function watchTunnel() {
     process.exit(3);
   }
 
+  ensureKey();
+  const m = ensureMachine();
+
+  log('');
+  log('  本机固定名：' + m.name);
+  if (pubkey()) {
+    log('  想让网址永久不变？把下面这行公钥贴到 https://console.serveo.net 即可：');
+    log('  ' + pubkey());
+  }
+  log('');
+
   log('正在建立公网通道…');
   publicUrl = await openTunnel();
 
   if (publicUrl) {
     saveUrl(publicUrl);
     log('公网通道已建立：' + publicUrl);
+    if (publicUrl.includes('.serveousercontent.com')) {
+      log('（这是随机地址，说明固定名还没在 serveo 注册，网址仍会随重连变化）');
+    }
   } else {
     log('公网通道没起来，先按局域网模式运行');
     try { if (tunnel) tunnel.kill(); } catch (_) {}

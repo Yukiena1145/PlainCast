@@ -187,7 +187,7 @@ function startServer(env) {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
     cwd: ROOT,
     stdio: 'inherit',
-    env: { ...process.env, ...env, SH_MACHINE_NAME: machine ? machine.name : '' },
+    env: { ...process.env, ...env, SH_MACHINE_NAME: machine ? machine.name : '', SH_MACHINE_KEY: pubkey() },
   });
   server.on('exit', (code) => {
     if (closing || restarting) return;
@@ -262,13 +262,6 @@ async function watchTunnel() {
   ensureKey();
   const m = ensureMachine();
 
-  log('');
-  log('  本机固定名：' + m.name);
-  if (pubkey()) {
-    log('  想让网址永久不变？把下面这行公钥贴到 https://console.serveo.net 即可：');
-    log('  ' + pubkey());
-  }
-  log('');
 
   log('正在建立公网通道…');
   publicUrl = await openTunnel();
@@ -276,9 +269,6 @@ async function watchTunnel() {
   if (publicUrl) {
     saveUrl(publicUrl);
     log('公网通道已建立：' + publicUrl);
-    if (publicUrl.includes('.serveousercontent.com')) {
-      log('（这是随机地址，说明固定名还没在 serveo 注册，网址仍会随重连变化）');
-    }
   } else {
     log('公网通道没起来，先按局域网模式运行');
     try { if (tunnel) tunnel.kill(); } catch (_) {}

@@ -468,27 +468,61 @@ async function main() {
     console.error(`备用端口 ${COMPAT_PORT} 启动失败: ${e.message}（不影响主入口）`);
   });
 
+  const line = '═'.repeat(64);
+  const machineName = process.env.SH_MACHINE_NAME || '';
+  const machineKey = process.env.SH_MACHINE_KEY || '';
+  const isRandom = info.publicUrl && info.publicUrl.includes('serveousercontent.com');
+
   console.log('');
-  console.log('  ┌──────────────────────────────────────────────┐');
-  console.log('  │  PlainCast 已启动                             │');
-  console.log('  └──────────────────────────────────────────────┘');
+  console.log(line);
+  console.log('  PlainCast 已启动');
+  console.log(line);
   console.log('');
-  console.log(`  操作台（这台电脑打开）  http://127.0.0.1:${HTTP_PORT}`);
-  if (info.publicUrl) {
-    console.log(`  公网链接（发给任何人）  ${info.publicUrl}`);
-    console.log('     ↳ 对方第一次打开会看到一个英文提示页，点 Continue to Site 就行');
+  console.log('【怎么用】');
+  console.log('  1. 浏览器打开下面的「操作台」，点「开始共享」，选「整个屏幕」');
+  console.log('  2. 把界面上的二维码或链接发给对方');
+  console.log('  3. 对方第一次打开会看到一个英文提示页，点 Continue to Site 就行');
+  console.log('');
+  console.log('  操作台      http://127.0.0.1:' + HTTP_PORT);
+  if (info.publicUrl) console.log('  公网链接    ' + info.publicUrl);
+  console.log('  访问码      ' + TOKEN);
+  console.log('');
+  console.log('【注意事项】');
+  console.log('  · 这个黑窗口别关，关了共享就断');
+  console.log('  · 共享时别把浏览器最小化，否则系统会降低后台刷新频率');
+  console.log('  · 最多 ' + viewers.max + ' 人同时看，人多了自动降清晰度');
+  console.log('');
+
+  if (machineName && machineKey) {
+    console.log('【让网址永久不变】（可选，每台电脑做一次，约 1 分钟）');
+    console.log('  现在这个地址每次重连都会变，配好之后会固定成：');
+    console.log('    https://' + machineName + '.serveo.net');
+    console.log('');
+    console.log('  第 1 步  复制下面这整行公钥');
+    console.log(machineKey);
+    console.log('');
+    console.log('  第 2 步  打开 https://console.serveo.net ，用 GitHub 账号登录');
+    console.log('  第 3 步  点 + Add SSH Key，粘贴公钥，名字填：' + machineName);
+    console.log('  第 4 步  关掉本窗口，重新双击启动');
+    console.log('');
+    if (isRandom) {
+      console.log('  （当前用的是随机地址，说明还没配好，配完就会变成固定地址）');
+    } else {
+      console.log('  （固定地址已生效）');
+    }
+    console.log('');
   }
-  console.log(`  局域网链接              ${info.compatUrl}`);
-  if (info.compatUrl6) console.log(`  观看链接（IPv6）        ${info.compatUrl6}`);
-  console.log(`  直连入口（需接受证书）  ${info.viewerUrl}`);
-  console.log(`  本机自测                ${info.localViewerUrl}`);
-  console.log('');
-  console.log(`  局域网地址: ${info.lanIps.join(', ') || '（无）'}`);
-  console.log(`  本机 STUN: ${lanIp ? `stun:${lanIp}:${STUN_PORT}` : '未启用'}`);
-  console.log(`  访问码: ${TOKEN}    最多观众: ${MAX_VIEWERS}`);
-  console.log('');
 
-
+  console.log('【备选连接方式】（上面那个打不开时再试）');
+  console.log('  局域网      ' + info.compatUrl);
+  if (info.compatUrl6) console.log('  IPv6        ' + info.compatUrl6);
+  console.log('  直连入口    ' + info.viewerUrl + '  （需接受证书）');
+  console.log('  本机自测    ' + info.localViewerUrl);
+  console.log('');
+  console.log('  局域网地址  ' + (info.lanIps.join(', ') || '（无）'));
+  console.log('  本机 STUN   ' + (lanIp ? 'stun:' + lanIp + ':' + STUN_PORT : '未启用'));
+  console.log(line);
+  console.log('');
 }
 
 main().catch((e) => {

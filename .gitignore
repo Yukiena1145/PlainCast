@@ -26,3 +26,8 @@ Thumbs.db
 # 调试产物
 shot-*.png
 *.log
+public-url.txt
+data/turn.json
+data/machine.json
+tools/serveo_key
+tools/serveo_key.pub

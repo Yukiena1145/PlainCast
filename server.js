@@ -593,6 +593,17 @@ async function main() {
   console.log(`  访问码: ${TOKEN}    最多观众: ${MAX_VIEWERS}`);
   console.log('');
 
+  if (PUBLIC_URL) {
+    console.log('════════════════════════════════════════════════════');
+    console.log('  固定地址已生效：' + PUBLIC_URL.replace(/\/+$/, ''));
+    console.log('  这个链接永久不变，重启电脑、换网络都能用。');
+    console.log('');
+    console.log('  想换地址：setx SH_PUBLIC_URL "新的地址"，然后重启本程序');
+    console.log('  想取消固定：setx SH_PUBLIC_URL ""，重启后回到自动隧道模式');
+    console.log('════════════════════════════════════════════════════');
+    console.log('');
+  }
+
   if (!PUBLIC_URL) {
     const t = tailscaleInfo();
     console.log('');

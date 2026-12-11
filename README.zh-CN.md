@@ -1,6 +1,6 @@
 # PlainCast
 
-[English](README.md) · **中文**
+[English](README.md) · 中文
 
 把一块屏幕分享给任何人——对方点开链接就能看，**不用装客户端、不用买服务器**。
 
@@ -65,6 +65,7 @@ PlainCast 本身只监听本机端口，能不能被外面连上取决于你的�
 | `SH_STUN_PORT` | 3478 | 内置 STUN 端口 |
 | `SH_MAX_VIEWERS` | 6 | 观众上限 |
 | `SH_PUBLIC_URL` | 空 | 指定公网地址（配合隧道） |
+| `SH_TUNNEL` | 空 | 设为 `cf` 改用 Cloudflare 隧道 |
 | `SH_NO_OPEN` | 空 | 设为 1 则启动时不打开浏览器 |
 
 ## 工作原理
@@ -98,6 +99,17 @@ makensis installer/plaincast.nsi
 
 - **带宽是硬上限**：N 个观众 = N 份上行，1080p 每人约 8Mbps
 - **免费隧道不稳定**，重连后网址会变
+
+免费隧道每次重连都会换域名，免费版还有 10～30 分钟的时长上限。
+
+**想要固定地址，用 Tailscale Funnel** —— 免费，不需要公网 IP、不需要端口映射、不需要域名、不需要银行卡。主机装一次客户端并登录，观众直接用浏览器打开：
+
+1. 安装 Tailscale 并登录（GitHub 或 Google 账号）
+2. `tailscale funnel --bg 8445`
+3. `setx SH_PUBLIC_URL "https://<机器名>.<网络名>.ts.net"`
+4. 重启 PlainCast，启动时会跳过隧道直接用这个地址
+
+完整步骤见 [docs/固定公网地址-Tailscale.md](docs/固定公网地址-Tailscale.md)
 - **中继模式没有声音**（音频只走 WebRTC 直连）
 - Windows 捕获系统声音需要选「整个屏幕」并勾选共享音频
 - 消费级显卡的硬件编码并发通常 2–5 路，超了会转 CPU 编码

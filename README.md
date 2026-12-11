@@ -1,7 +1,5 @@
 # PlainCast
 
-**English** · [中文说明](README.zh-CN.md)
-
 Share your screen with anyone — they open a link and watch. **No client app for viewers, no server to rent.**
 
 - **Host**: runs on Windows, starts a local service with one double-click
@@ -45,7 +43,16 @@ PlainCast only listens on your machine. Whether the outside world can reach it d
 | Tunnel | Neither of the above | An SSH reverse tunnel is opened automatically |
 | Port forward | Router is configurable | Most stable, one-time setup |
 
-The tunnel uses a free public relay, so **the hostname changes after a reconnect**. The app reconnects automatically and prints the new address. For a stable URL, set up port forwarding or your own tunnel.
+The free tunnel changes its hostname on every reconnect and, on the free tier, expires after 10–30 minutes.
+
+**For a permanent URL, use Tailscale Funnel** — free, no public IP, no port forwarding, no domain, no bank card. The host installs the client once; viewers just open the link:
+
+1. Install Tailscale and log in (GitHub or Google account)
+2. `tailscale funnel --bg 8445`
+3. `setx SH_PUBLIC_URL "https://<machine>.<tailnet>.ts.net"`
+4. Restart PlainCast — it skips the tunnel entirely
+
+Full walkthrough: [docs/固定公网地址-Tailscale.md](docs/固定公网地址-Tailscale.md)
 
 ## Configuration
 
@@ -66,7 +73,8 @@ A viewer who picks a quality manually keeps it and is skipped by auto-allocation
 | `SH_COMPAT_PORT` | 8445 | Viewer HTTP port (no certificate warning) |
 | `SH_STUN_PORT` | 3478 | Built-in STUN port |
 | `SH_MAX_VIEWERS` | 6 | Viewer cap |
-| `SH_PUBLIC_URL` | empty | Public URL to advertise (used with a tunnel) |
+| `SH_PUBLIC_URL` | empty | Public URL to advertise. When set, no tunnel is opened |
+| `SH_TUNNEL` | empty | Set to `cf` to prefer a Cloudflare tunnel over SSH |
 | `SH_NO_OPEN` | empty | Set to 1 to skip opening the browser |
 
 ## How it works

@@ -86,6 +86,16 @@
             <label><input id="autoAlloc" type="checkbox" checked> 按人数自动分配清晰度</label>
           </div>
           <p class="hint" id="allocInfo" style="margin-top:8px">—</p>
+          <details style="margin-top:10px">
+            <summary style="cursor:pointer;color:#9aa4b2;font-size:13px">中继服务器（可选，打洞失败时用）</summary>
+            <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">
+              <input id="turnUrls" placeholder="turn:你的服务器:3478" style="padding:6px 8px;border-radius:6px;border:1px solid #2a323d;background:#0d1117;color:#e6edf3">
+              <input id="turnUser" placeholder="用户名" style="padding:6px 8px;border-radius:6px;border:1px solid #2a323d;background:#0d1117;color:#e6edf3">
+              <input id="turnPass" placeholder="密码" style="padding:6px 8px;border-radius:6px;border:1px solid #2a323d;background:#0d1117;color:#e6edf3">
+              <button id="btnTurnSave" style="padding:6px 10px;border-radius:6px;border:1px solid #2a323d;background:#161b22;color:#e6edf3">保存</button>
+              <p class="hint" id="turnInfo">未配置。打洞失败时会退回隧道中继。</p>
+            </div>
+          </details>
           <p class="hint" style="color:#8b949e">
             为什么要配这个：每个观众都是一条独立连接，各占一份上行带宽。
             1080p60 每人约 8Mbps、720p60 约 5Mbps、480p60 约 2.5Mbps。
@@ -220,21 +230,9 @@
     setInterval(refreshConn, 2000);
   }
 
-  let lastPublicUrl = '';
-
-  function syncPublicUrl(info) {
-    if (!info.publicUrl) return;
-    if (info.publicUrl === lastPublicUrl) return;
-    lastPublicUrl = info.publicUrl;
-    $('#url').value = info.publicUrl;
-    if (info.qr) { $('#qr').src = info.qr; $('#qr').hidden = false; }
-    log('公网地址已更新：' + info.publicUrl);
-  }
-
   async function refreshConn() {
     try {
       const info = await (await fetch('/api/info')).json();
-      syncPublicUrl(info);
       if (!info.conn) return;
       const c = info.conn;
       const total = c.tcp8443 + c.tcp8445;
@@ -354,13 +352,11 @@
         await addRemoteCandidate(p, m.candidate);
         break;
       }
-      case 'want-p2p': {
-        const pp = peers.get(m.from);
-        if (!pp) return;
-        if (!pp.relay) return;
-        pp.relay = false;
-        pp.badTicks = 0;
-        log('观众 ' + m.from + ' 请求回到直连');
+      case 'need-offer': {
+        const p = peers.get(m.from);
+        if (!p) { log('观众 ' + m.from + ' 要新连接，但记录已不存在'); break; }
+        if (p.relay) { await switchToRelay(m.from, '观众要求重连'); break; }
+        log('观众 ' + m.from + ' 请求重建直连');
         await offerTo(m.from);
         break;
       }
@@ -427,7 +423,7 @@
     }
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 60, max: 60 }, width: { ideal: 2560 }, height: { ideal: 1440 } },
+        video: { frameRate: { ideal: 60, max: 60 }, width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 } },
         audio: {
           echoCancellation: false, noiseSuppression: false, autoGainControl: false,
         },
@@ -576,16 +572,19 @@
         setTimeout(() => { if (peers.get(id) === p && p.pc === pc) applyQuality(pc, p.quality); }, 1000);
       }
       if (pc.connectionState === 'failed') {
-        switchToRelay(id, '打洞失败');
+        log('观众 ' + id + ' 连接失败，重建直连');
+        if (!p.reofferTries) p.reofferTries = 0;
+        if (p.reofferTries < 2) { p.reofferTries++; offerTo(id); }
       }
     };
 
-    // 9 秒还没连上就不要再耗了，直接走中继
+    // 连不上就再打一次洞，不再自动切中继
     setTimeout(() => {
       if (peers.get(id) === p && p.pc === pc && pc.connectionState !== 'connected') {
-        switchToRelay(id, '超时未连上');
+        if (!p.reofferTries) p.reofferTries = 0;
+        if (p.reofferTries < 2) { p.reofferTries++; log('观众 ' + id + ' 超时，重新打洞'); offerTo(id); }
       }
-    }, 9000);
+    }, 12000);
 
     try {
       const offer = await pc.createOffer();
@@ -674,7 +673,10 @@
   }
 
   function restartPump() {
-    relayTimer = null;
+    if (relayTimer) {
+      clearInterval(relayTimer);
+      relayTimer = null;
+    }
     if (relayRunning) startRelayPump();
   }
 
@@ -772,34 +774,17 @@
     if (relayVideo.paused) relayVideo.play().catch(() => {});
   }
 
-  let relayWorker = null;
-  let lastPumpAt = 0;
-
-  // 用 Worker 打拍子：标签页切到后台时，普通 setInterval 会被限流到 1 次/秒，
-  // 而 Worker 里的定时器不受影响，靠它 postMessage 唤醒主线程继续出帧。
   function startRelayPump() {
     relayRunning = true;
     if (relayTimer) return;
-    relayTimer = true;
-    if (relayWorker) return;
-
-    const src = 'setInterval(function(){postMessage(1)},16);';
-    relayWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    relayWorker.onmessage = () => {
-      if (!relayRunning) return;
-      const now = performance.now();
-      const interval = Math.max(4, Math.floor(1000 / Math.max(1, RELAY.fps)));
-      if (now - lastPumpAt < interval - 1) return;
-      lastPumpAt = now;
-      if (relayTransport === 'h264') h264Pump();
-      else imagePump();
-    };
+    const fn = relayTransport === 'h264' ? h264Pump : imagePump;
+    relayTimer = setInterval(fn, Math.max(4, Math.floor(1000 / Math.max(1, RELAY.fps))));
   }
 
   function stopRelayPump() {
     relayRunning = false;
+    if (relayTimer) clearInterval(relayTimer);
     relayTimer = null;
-    if (relayWorker) { try { relayWorker.terminate(); } catch (_) {} relayWorker = null; }
     relayBusy = false;
     if (relayVideo) { try { relayVideo.srcObject = null; } catch (_) {} }
     if (videoEncoder && videoEncoder.state !== 'closed') {
@@ -1221,10 +1206,9 @@
     const per = alloc.uplink / n;
     const level = levelFor(per);
     const label = (QUALITY[level] || QUALITY.auto).label;
-    const lockedCount = [...peers.values()].filter((p) => p.manual).length;
     $('#allocInfo').textContent =
       `当前 ${peers.size} 位观众 · 每人可用约 ${per.toFixed(1)} Mbps → ${label} 档` +
-      (alloc.auto ? '' : '（自动分配已关闭）') + (lockedCount ? ` · ${lockedCount} 人手动锁定` : '');
+      (alloc.auto ? '' : '（自动分配已关闭）');
     if (!alloc.auto) return;
     for (const [id, p] of peers) {
       if (p.manual) continue;

@@ -1,25 +1,16 @@
 'use strict';
-// PlainCast 启动器
-//
-// 每台电脑第一次运行会：
-//   1. 生成一个这台机器专属的 SSH 密钥（tools/serveo_key）
-//   2. 生成一个专属名字（data/machine.json），例如 plaincast-a1b2c3d4
-//   3. 用「名字@serveo.net」连隧道 —— 名字注册过的话，网址永久固定
-//
-// 名字没注册时会自动退回随机地址，功能不受影响，只是网址会变。
+// 一键启动：
+//   1. 开公网通道（优先 Cloudflare 隧道，失败再退回 ssh 隧道）
+//   2. 拿到公网网址后启动共享服务，二维码和「复制」按钮都指向它
+//   3. 通道断了自动重连，重连后重启服务
 
-const { spawn, spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const net = require('net');
-const os = require('os');
-const crypto = require('crypto');
 
 const ROOT = __dirname;
 const CF = path.join(ROOT, 'tools', 'cloudflared.exe');
-const KEY = path.join(ROOT, 'tools', 'serveo_key');
-const MACHINE = path.join(ROOT, 'data', 'machine.json');
-const URL_FILE = path.join(ROOT, 'public-url.txt');
 
 let tunnel = null;
 let server = null;
@@ -27,53 +18,6 @@ let publicUrl = '';
 let closing = false;
 let restarting = false;
 let opened = false;
-let machine = null;
-
-const log = (m) => console.log(m);
-
-/* ---------------- 机器身份 ---------------- */
-
-function loadMachine() {
-  try {
-    if (fs.existsSync(MACHINE)) return JSON.parse(fs.readFileSync(MACHINE, 'utf8'));
-  } catch (_) {}
-  return null;
-}
-
-function makeName() {
-  const h = os.hostname().replace(/[^a-zA-Z0-9]/g, '').toLowerCase().slice(0, 8) || 'pc';
-  const r = crypto.randomBytes(3).toString('hex');
-  return 'plaincast-' + h + '-' + r;
-}
-
-function ensureKey() {
-  if (fs.existsSync(KEY)) return true;
-  try { fs.mkdirSync(path.dirname(KEY), { recursive: true }); } catch (_) {}
-  const r = spawnSync('ssh-keygen', ['-t', 'ed25519', '-f', KEY, '-N', '', '-C', 'plaincast'], {
-    stdio: 'ignore',
-  });
-  return fs.existsSync(KEY) && r.status === 0;
-}
-
-function ensureMachine() {
-  let m = loadMachine();
-  if (!m) {
-    m = { name: makeName(), createdAt: new Date().toISOString() };
-    try {
-      fs.mkdirSync(path.dirname(MACHINE), { recursive: true });
-      fs.writeFileSync(MACHINE, JSON.stringify(m, null, 2));
-    } catch (_) {}
-  }
-  if (process.env.SH_SERVEO_NAME) m.name = process.env.SH_SERVEO_NAME.trim();
-  machine = m;
-  return m;
-}
-
-function pubkey() {
-  try { return fs.readFileSync(KEY + '.pub', 'utf8').trim(); } catch (_) { return ''; }
-}
-
-/* ---------------- 工具 ---------------- */
 
 function portBusy(port) {
   return new Promise((resolve) => {
@@ -92,63 +36,18 @@ function openConsoleOnce() {
   } catch (_) {}
 }
 
-function saveUrl(u) {
-  try { fs.writeFileSync(URL_FILE, u + '\n'); } catch (_) {}
-}
-
-/* ---------------- 公网通道 ---------------- */
-
-function serveoArgs(withName) {
-  const args = [
-    '-o', 'StrictHostKeyChecking=no',
-    '-o', 'UserKnownHostsFile=NUL',
-    '-o', 'ServerAliveInterval=15',
-    '-o', 'ServerAliveCountMax=4',
-    '-o', 'TCPKeepAlive=yes',
-    '-o', 'ExitOnForwardFailure=yes',
-  ];
-  if (fs.existsSync(KEY)) args.push('-i', KEY);
-  args.push('-R', (withName ? machine.name + ':80' : '80') + ':localhost:8445');
-  args.push('serveo.net');
-  return args;
-}
-
-function tryServeo(withName) {
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (u) => { if (!done) { done = true; resolve(u); } };
-
-    let proc;
-    try {
-      proc = spawn('ssh', serveoArgs(withName), { stdio: ['ignore', 'pipe', 'pipe'] });
-    } catch (_) { finish(''); return; }
-
-    tunnel = proc;
-    const onData = (buf) => {
-      const s = String(buf);
-      const m = s.match(/https:\/\/[a-z0-9.-]+\.serveousercontent\.com/) ||
-                s.match(/https:\/\/[a-z0-9.-]+\.serveo\.net/);
-      if (m) finish(m[0]);
-    };
-    proc.stdout.on('data', onData);
-    proc.stderr.on('data', onData);
-    proc.on('error', () => finish(''));
-    proc.on('exit', () => finish(''));
-    setTimeout(() => finish(''), withName ? 20000 : 25000);
-  });
-}
-
 function viaCloudflare() {
   return new Promise((resolve) => {
-    if (!fs.existsSync(CF)) { resolve(''); return; }
     let done = false;
     const finish = (u) => { if (!done) { done = true; resolve(u); } };
+
     let proc;
     try {
       proc = spawn(CF, ['tunnel', '--url', 'http://127.0.0.1:8445', '--no-autoupdate'], {
         cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
       });
     } catch (_) { finish(''); return; }
+
     tunnel = proc;
     const onData = (buf) => {
       const m = String(buf).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
@@ -158,46 +57,55 @@ function viaCloudflare() {
     proc.stderr.on('data', onData);
     proc.on('error', () => finish(''));
     proc.on('exit', () => finish(''));
-    setTimeout(() => finish(''), 30000);
+    setTimeout(() => finish(''), 60000);
+  });
+}
+
+function viaServeo() {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (u) => { if (!done) { done = true; resolve(u); } };
+
+    let proc;
+    try {
+      proc = spawn('ssh', [
+        '-o', 'StrictHostKeyChecking=no',
+        '-o', 'UserKnownHostsFile=NUL',
+        '-o', 'ServerAliveInterval=30',
+        '-R', '80:localhost:8445',
+        'serveo.net',
+      ], { stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (_) { finish(''); return; }
+
+    tunnel = proc;
+    const onData = (buf) => {
+      const m = String(buf).match(/https:\/\/[a-z0-9-]+\.serveousercontent\.com/);
+      if (m) finish(m[0]);
+    };
+    proc.stdout.on('data', onData);
+    proc.stderr.on('data', onData);
+    proc.on('error', () => finish(''));
+    proc.on('exit', () => finish(''));
+    setTimeout(() => finish(''), 45000);
   });
 }
 
 async function openTunnel() {
-  if (process.env.SH_TUNNEL === 'cf') {
+  if (process.env.SH_TUNNEL === 'cf' && fs.existsSync(CF)) {
     const u = await viaCloudflare();
     if (u) return u;
-    if (tunnel) { try { tunnel.kill(); } catch (_) {} }
-    tunnel = null;
+    try { if (tunnel) tunnel.kill(); } catch (_) {}
   }
-
-  // 先试注册过的固定名字，失败就等一会儿再试（上一次会话还没释放这个名字）
-  for (let i = 0; i < 4 && !closing; i++) {
-    const u = await tryServeo(true);
-    if (u) return u;
-    if (tunnel) { try { tunnel.kill(); } catch (_) {} }
-    tunnel = null;
-    if (i < 3) {
-      log('固定名暂时被占用，' + (8) + ' 秒后重试（' + (i + 1) + '/3）…');
-      await new Promise((r) => setTimeout(r, 8000));
-    }
-  }
-
-  // 名字没注册成功，退回随机地址（功能照常，只是网址会变）
-  u = await tryServeo(false);
-  return u;
+  return viaServeo();
 }
-
-/* ---------------- 服务 ---------------- */
 
 function startServer(env) {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-    cwd: ROOT,
-    stdio: 'inherit',
-    env: { ...process.env, ...env, SH_MACHINE_NAME: machine ? machine.name : '', SH_MACHINE_KEY: pubkey() },
+    cwd: ROOT, stdio: 'inherit', env: { ...process.env, ...env },
   });
   server.on('exit', (code) => {
     if (closing || restarting) return;
-    log('[!] 服务退出（code ' + code + '），2 秒后自动重启…');
+    console.log('[!] 服务退出了（code ' + code + '），2 秒后自动重启…');
     setTimeout(() => {
       if (closing) return;
       startServer(publicUrl ? { SH_PUBLIC_URL: publicUrl } : {});
@@ -217,61 +125,59 @@ process.on('SIGTERM', () => { cleanup(); process.exit(0); });
 process.on('exit', cleanup);
 
 async function watchTunnel() {
-  while (!closing) {
-    const t = tunnel;
-    if (!t) {
-      await new Promise((r) => setTimeout(r, 5000));
-      tunnel = await openTunnel();
-      continue;
-    }
-    await new Promise((resolve) => t.once('exit', resolve));
+  if (!tunnel) return;
+  const myTunnel = tunnel;
+  myTunnel.on('exit', async () => {
     if (closing) return;
-
-    log('');
-    log('[!] 公网通道断开，正在重连…');
-    tunnel = null;
-
-    let again = '';
-    for (let i = 0; i < 6 && !closing; i++) {
-      await new Promise((r) => setTimeout(r, i === 0 ? 2000 : 5000));
-      again = await openTunnel();
-      if (again) break;
-      log('[!] 第 ' + (i + 1) + ' 次重连失败，继续尝试…');
-    }
-    if (closing) return;
+    console.log('\n[!] 公网通道断开，正在重连…');
+    await new Promise((r) => setTimeout(r, 3000));
+    const again = await openTunnel();
     if (!again) {
-      log('[!] 公网通道暂时连不上，稍后继续重试');
-      continue;
+      console.log('[!] 重连失败，请重启程序');
+      return;
     }
-
     publicUrl = again;
-    saveUrl(again);
-    log('公网通道已重建：' + again);
-    log('（服务没有重启，观众和操作台会在大约 2 秒内自动用上新地址）');
-  }
+    console.log('公网通道已重建：' + again);
+    try { if (server && !server.killed) server.kill(); } catch (_) {}
+    restarting = true;
+    await new Promise((r) => setTimeout(r, 800));
+    startServer({ SH_PUBLIC_URL: again });
+    restarting = false;
+    console.log('服务已重启，请在操作台按 F5 刷新（链接已更新）');
+    watchTunnel();
+  });
 }
-
-/* ---------------- 入口 ---------------- */
 
 (async () => {
   if (await portBusy(8444)) {
-    log('已经有一个 PlainCast 在运行了，直接打开它的操作台。');
+    console.log('已经有一个 PlainCast 在运行了，直接打开它的操作台。');
     openConsoleOnce();
     process.exit(3);
   }
+  // 已经配好固定公网地址（Tailscale Funnel）时，不再开隧道
+  if (process.env.SH_PUBLIC_URL) {
+    publicUrl = process.env.SH_PUBLIC_URL.trim();
+    console.log('使用已配置的公网地址：' + publicUrl);
+    startServer({ SH_PUBLIC_URL: publicUrl });
+    setTimeout(openConsoleOnce, 1500);
+    return;
+  }
 
-  ensureKey();
-  const m = ensureMachine();
-
-
-  log('正在建立公网通道…');
-  publicUrl = await openTunnel();
+  console.log('正在建立公网通道…');
+  for (let i = 0; i < 3 && !publicUrl; i++) {
+    publicUrl = await openTunnel();
+    if (!publicUrl) {
+      console.log('隧道没起来，重试 ' + (i + 1) + '/3…');
+      try { if (tunnel) tunnel.kill(); } catch (_) {}
+      tunnel = null;
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
 
   if (publicUrl) {
-    saveUrl(publicUrl);
-    log('公网通道已建立：' + publicUrl);
+    console.log('公网通道已建立：' + publicUrl);
   } else {
-    log('公网通道没起来，先按局域网模式运行');
+    console.log('公网通道没起来，先按局域网模式运行');
     try { if (tunnel) tunnel.kill(); } catch (_) {}
     tunnel = null;
   }

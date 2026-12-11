@@ -153,6 +153,7 @@ function lanV6() {
     for (const a of ifaces[name] || []) {
       if (a.family !== 'IPv6' || a.internal) continue;
       if (/^fe80:/i.test(a.address)) continue;
+      if (/^fd7a:115c:a1e0:/i.test(a.address)) continue;   // Tailscale 内网地址，不可公网访问
       out.push(a.address);
     }
   }
@@ -166,6 +167,7 @@ function lanIps() {
     for (const a of ifaces[name] || []) {
       if (a.family !== 'IPv4' || a.internal) continue;
       if (/^169\.254\./.test(a.address)) continue;
+      if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a.address)) continue; // CGNAT / Tailscale
       out.push(a.address);
     }
   }
@@ -478,6 +480,33 @@ function attachSignal(wss) {
   });
 }
 
+/* ---------------------------------------------------------------- tailscale */
+
+function tailscaleInfo() {
+  const ts = 'C:\\Program Files\\Tailscale\\tailscale.exe';
+  if (!fs.existsSync(ts)) return { installed: false };
+  const out = { installed: true, ts, name: '', funnel: false };
+  try {
+    const raw = require('child_process').execFileSync(ts, ['status', '--json'], {
+      timeout: 4000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    });
+    const j = JSON.parse(String(raw));
+    const dns = j.Self && j.Self.DNSName ? String(j.Self.DNSName) : '';
+    out.name = dns.replace(/\.$/, '');
+  } catch (_) {}
+  try {
+    const f = require('child_process').execFileSync(ts, ['funnel', 'status'], {
+      timeout: 4000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    });
+    out.funnel = /Funnel on/i.test(String(f));
+  } catch (_) {}
+  return out;
+}
+
 /* ---------------------------------------------------------------- main */
 
 async function main() {
@@ -563,6 +592,40 @@ async function main() {
   console.log(`  本机 STUN: ${lanIp ? `stun:${lanIp}:${STUN_PORT}` : '未启用'}`);
   console.log(`  访问码: ${TOKEN}    最多观众: ${MAX_VIEWERS}`);
   console.log('');
+
+  if (!PUBLIC_URL) {
+    const t = tailscaleInfo();
+    console.log('');
+    console.log('════════════════════════════════════════════════════');
+    console.log('  想固定公网地址？做一次，以后链接永久不变（可不做）');
+    console.log('════════════════════════════════════════════════════');
+    if (!t.installed) {
+      console.log('  第 1 步  装 Tailscale（免费，不用银行卡、不用域名）');
+      console.log('           https://tailscale.com/download/windows');
+      console.log('           装完打开它，点 Log in，用 GitHub 或 Google 登录。');
+      console.log('           登录完重新打开本程序，这里会自动显示后续命令。');
+    } else if (!t.name) {
+      console.log('  Tailscale 已装好，但还没登录。');
+      console.log('  打开开始菜单里的 Tailscale，点 Log in，用 GitHub 或 Google 登录。');
+      console.log('  登录完重新打开本程序，这里会自动显示后续命令。');
+    } else {
+      console.log('  Tailscale 已登录，你的固定域名：' + t.name);
+      console.log('');
+      if (!t.funnel) {
+        console.log('  第 1 步  开启对外发布（复制整行执行）：');
+        console.log('           & "C:\\Program Files\\Tailscale\\tailscale.exe" funnel --bg 8445');
+        console.log('           第一次会提示没开启，打开它给出的链接点确认，再执行一次。');
+      } else {
+        console.log('  第 1 步  Funnel 已开启 ✓');
+      }
+      console.log('  第 2 步  让本程序用这个地址（复制整行执行）：');
+      console.log('           setx SH_PUBLIC_URL "https://' + t.name + '"');
+      console.log('  第 3 步  关掉本窗口，重新双击启动。');
+      console.log('           之后这里会显示固定地址，二维码也指向它，重启电脑都不变。');
+    }
+    console.log('════════════════════════════════════════════════════');
+  }
+
 
 
 }

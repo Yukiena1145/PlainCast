@@ -354,6 +354,16 @@
         await addRemoteCandidate(p, m.candidate);
         break;
       }
+      case 'want-p2p': {
+        const pp = peers.get(m.from);
+        if (!pp) return;
+        if (!pp.relay) return;
+        pp.relay = false;
+        pp.badTicks = 0;
+        log('观众 ' + m.from + ' 请求回到直连');
+        await offerTo(m.from);
+        break;
+      }
       case 'want-relay': {
         await switchToRelay(m.from, '观众手动切换');
         break;
@@ -1211,9 +1221,10 @@
     const per = alloc.uplink / n;
     const level = levelFor(per);
     const label = (QUALITY[level] || QUALITY.auto).label;
+    const lockedCount = [...peers.values()].filter((p) => p.manual).length;
     $('#allocInfo').textContent =
       `当前 ${peers.size} 位观众 · 每人可用约 ${per.toFixed(1)} Mbps → ${label} 档` +
-      (alloc.auto ? '' : '（自动分配已关闭）');
+      (alloc.auto ? '' : '（自动分配已关闭）') + (lockedCount ? ` · ${lockedCount} 人手动锁定` : '');
     if (!alloc.auto) return;
     for (const [id, p] of peers) {
       if (p.manual) continue;

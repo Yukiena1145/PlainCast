@@ -163,18 +163,24 @@ function viaCloudflare() {
 }
 
 async function openTunnel() {
-  if (fs.existsSync(CF) || process.env.SH_TUNNEL === 'cf') {
+  if (process.env.SH_TUNNEL === 'cf') {
     const u = await viaCloudflare();
     if (u) return u;
     if (tunnel) { try { tunnel.kill(); } catch (_) {} }
     tunnel = null;
   }
 
-  // 先试注册过的固定名字
-  let u = await tryServeo(true);
-  if (u) return u;
-  if (tunnel) { try { tunnel.kill(); } catch (_) {} }
-  tunnel = null;
+  // 先试注册过的固定名字，失败就等一会儿再试（上一次会话还没释放这个名字）
+  for (let i = 0; i < 4 && !closing; i++) {
+    const u = await tryServeo(true);
+    if (u) return u;
+    if (tunnel) { try { tunnel.kill(); } catch (_) {} }
+    tunnel = null;
+    if (i < 3) {
+      log('固定名暂时被占用，' + (8) + ' 秒后重试（' + (i + 1) + '/3）…');
+      await new Promise((r) => setTimeout(r, 8000));
+    }
+  }
 
   // 名字没注册成功，退回随机地址（功能照常，只是网址会变）
   u = await tryServeo(false);

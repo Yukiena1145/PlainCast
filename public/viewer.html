@@ -99,6 +99,7 @@
   <button id="btnFit">填充</button>
   <button id="btnHud">数据</button>
   <button id="btnRelay">中继</button>
+  <button id="btnSmart">智能线路 开</button>
   <button id="btnMascot">藏起小人</button>
   <div class="spacer"></div>
   <button id="btnReconnect">重连</button>
@@ -141,6 +142,9 @@
   let retry = 0;
   let connectFails = 0;
   let hasFrames = false;
+  let autoRelayTried = false;
+  let smartRoute = localStorage.getItem('plaincast_smart') !== '0';
+  let lastFrameAt = 0;
   let everPlayed = false;
 
   // 中继模式（TCP 传图）
@@ -239,6 +243,19 @@
     ws.onerror = () => {};
   }
 
+  function startStallWatch() {
+    setInterval(() => {
+      if (autoRelayTried || relayMode) return;
+      if (!pc || pc.connectionState !== 'connected') return;
+      const now = Date.now();
+      if (lastFrameAt && now - lastFrameAt > 6000) {
+        autoRelayTried = true;
+        wsSend({ type: 'want-relay', to: 'sender' });
+        showOverlay('画面卡住了', '正在自动切换到中继模式…', { spin: true });
+      }
+    }, 2000);
+  }
+
   function handle(m) {
     switch (m.type) {
       case 'welcome':
@@ -250,6 +267,8 @@
         }
         break;
       case 'offer':
+        relayMode = false;
+        autoRelayTried = false;
         if (RELAY_ONLY) break; // HTTP 环境下没有 WebRTC，等中继画面
         acceptOffer(m.sdp);
         break;
@@ -341,6 +360,7 @@
   }
 
   function onFrameReady() {
+    lastFrameAt = Date.now();
     hasFrames = true;
     tapShown = false;
     hideOverlay();
@@ -581,6 +601,7 @@
         URL.revokeObjectURL(url);
       }
       frameCount++;
+      lastFrameAt = Date.now();
       if (!hasFrames) onFrameReady();
       else if (!overlay.classList.contains('hide')) hideOverlay();
     } catch (_) {
@@ -700,7 +721,14 @@
     if (bar.classList.contains('show')) showBar();
   });
 
+  const QUALITY_KEY = 'plaincast_quality';
+  const savedQ = localStorage.getItem(QUALITY_KEY);
+  if (savedQ && ['auto', 'source', 'h1080', 'h720', 'h480'].includes(savedQ)) {
+    qualitySel.value = savedQ;
+  }
+
   qualitySel.onchange = () => {
+    localStorage.setItem(QUALITY_KEY, qualitySel.value);
     wsSend({ type: 'quality', to: 'sender', level: qualitySel.value });
   };
 
@@ -749,6 +777,14 @@
     const hidden = localStorage.getItem(MASCOT_KEY) === '1';
     localStorage.setItem(MASCOT_KEY, hidden ? '0' : '1');
     applyMascot();
+  };
+
+  $('#btnSmart').onclick = (e) => {
+    e.stopPropagation();
+    smartRoute = !smartRoute;
+    localStorage.setItem('plaincast_smart', smartRoute ? '1' : '0');
+    $('#btnSmart').textContent = T(smartRoute ? '智能线路 开' : '智能线路 关');
+    if (smartRoute && relayMode) wsSend({ type: 'want-p2p', to: 'sender' });
   };
 
   $('#btnRelay').onclick = () => {
@@ -859,6 +895,13 @@
     get canvas() { return canvas; },
   };
 
+  window.addEventListener('online', () => {
+    if (!smartRoute) return;
+    autoRelayTried = false;
+    if (relayMode) wsSend({ type: 'want-p2p', to: 'sender' });
+  });
+
+  startStallWatch();
   applyMascot();
   if (window.PlainCastI18n) window.PlainCastI18n.localize();
   showOverlay('正在连接', '请稍候…', { spin: true });

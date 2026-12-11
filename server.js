@@ -507,7 +507,7 @@ async function main() {
   const line = '═'.repeat(64);
   const machineName = process.env.SH_MACHINE_NAME || '';
   const machineKey = process.env.SH_MACHINE_KEY || '';
-  const isRandom = info.publicUrl && info.publicUrl.includes('serveousercontent.com');
+  const isRandom = !info.publicUrl || !machineName || !info.publicUrl.includes(machineName);
 
   console.log('');
   console.log(line);
@@ -532,7 +532,7 @@ async function main() {
   if (machineName && machineKey) {
     console.log('【让网址永久不变】（可选，每台电脑做一次，约 1 分钟）');
     console.log('  现在这个地址每次重连都会变，配好之后会固定成：');
-    console.log('    https://' + machineName + '.serveo.net');
+    console.log('    ' + (info.publicUrl ? info.publicUrl.split('#')[0] : ''));
     console.log('');
     console.log('  第 1 步  复制下面这整行公钥');
     console.log(machineKey);
@@ -542,9 +542,9 @@ async function main() {
     console.log('  第 4 步  关掉本窗口，重新双击启动');
     console.log('');
     if (isRandom) {
-      console.log('  （当前用的是随机地址，说明还没配好，配完就会变成固定地址）');
+      console.log('  （当前是随机地址，重连会变。配好后这里会显示你的专属地址）');
     } else {
-      console.log('  （固定地址已生效）');
+      console.log('  （固定地址已生效：重连、重启都不会变）');
     }
     console.log('');
   }

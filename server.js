@@ -529,7 +529,8 @@ async function main() {
   console.log('  · 最多 ' + viewers.max + ' 人同时看，人多了自动降清晰度');
   console.log('');
 
-  if (machineName && machineKey) {
+  const usingServeo = /serveo/i.test(info.publicUrl || '');
+  if (usingServeo && machineName && machineKey) {
     console.log('【让网址永久不变】（可选，每台电脑做一次，约 1 分钟）');
     console.log('  现在这个地址每次重连都会变，配好之后会固定成：');
     console.log('    ' + (info.publicUrl ? info.publicUrl.split('#')[0] : ''));
@@ -549,6 +550,11 @@ async function main() {
     console.log('');
   }
 
+  if (!usingServeo && info.publicUrl) {
+    console.log('【说明】当前走 Cloudflare 隧道，速度和稳定性比免费 SSH 隧道好，');
+    console.log('      但每次启动域名会变。需要永久固定网址时再配 serveo（docs/固定网址.md）。');
+    console.log('');
+  }
   console.log('【备选连接方式】（上面那个打不开时再试）');
   console.log('  局域网      ' + info.compatUrl);
   if (info.compatUrl6) console.log('  IPv6        ' + info.compatUrl6);

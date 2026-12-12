@@ -219,6 +219,11 @@
   /* ---------------------------------------------------------------- 信令 */
 
   function connect() {
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;  // 已在连接或已连通
+    if (ws) {
+      try { ws.onclose = null; ws.onmessage = null; ws.close(); } catch (_) {}
+      ws = null;
+    }
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     const q = RELAY_ONLY ? '&relay=1' : '';
     ws = new WebSocket(`${proto}${location.host}/ws?role=viewer&token=${encodeURIComponent(token)}${q}&dev=${encodeURIComponent(DEV)}`);
@@ -854,12 +859,36 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     if (video.srcObject) tryPlay();
-    // 切回前台后 4 秒画面还没动，说明连接已经废了，直接重载
+
     const before = frameCount;
+    // 信令断了就重连
+    if (!ws || ws.readyState > 1) {
+      showOverlay('正在恢复连接', '马上就好…', { spin: true });
+      connect();
+      return;
+    }
+    // 信令在但画面停了：要一次新的 offer
     setTimeout(() => {
-      if (!document.hidden && frameCount === before) location.reload();
-    }, 4000);
+      if (document.hidden) return;
+      if (frameCount === before) {
+        wsSend({ type: 'need-offer' });
+        setTimeout(() => {
+          if (!document.hidden && frameCount === before && ws && ws.readyState > 1) connect();
+        }, 6000);
+      }
+    }, 3000);
   });
+
+  // 定期检查信令是否还活着（手机后台常静默断连）
+  setInterval(() => {
+    if (document.hidden) return;
+    if (!ws || ws.readyState > 1) connect();
+  }, 5000);
+
+  // 应用层心跳：防止隧道把空闲连接回收
+  setInterval(() => {
+    if (ws && ws.readyState === 1) wsSend({ type: 'hb' });
+  }, 15000);
 
   window.__sh = {
     get pc() { return pc; },

@@ -1245,6 +1245,10 @@
   $('#uplink').onchange = () => { alloc.uplink = Number($('#uplink').value); saveSettings(); applyAllocation(); };
   $('#autoAlloc').onchange = () => { alloc.auto = $('#autoAlloc').checked; saveSettings(); applyAllocation(); };
 
+  setInterval(() => {
+    if (ws && ws.readyState === 1) wsSend({ type: 'hb' });
+  }, 15000);
+
   loadSettings();
   applyAllocation();
   pushMaxViewers();

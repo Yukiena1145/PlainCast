@@ -361,6 +361,9 @@ function isMobileUa(ua) {
 
 function attachSignal(wss) {
   wss.on('connection', (ws, req) => {
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
+    ws.on('error', () => {});
     const u = new URL(req.url, 'http://x');
     const role = u.searchParams.get('role');
     const token = u.searchParams.get('token');
@@ -424,6 +427,8 @@ function attachSignal(wss) {
         iceServers: mergedIceServers(),
       });
       if (resumed) {
+        const old = state.viewers.get(id);
+        if (old && old !== ws) { try { old.close(4007, 'superseded'); } catch (_) {} }
         // 告诉发送端：这台设备回来了。发送端会检查自己那条 PC 是否还活着，
         // 活着就什么都不做，死了就重发 offer。
         send(state.sender, { type: 'viewer-resumed', id });
@@ -432,15 +437,21 @@ function attachSignal(wss) {
       }
       console.log(`[signal] 观众 ${id} 加入（共 ${state.viewers.size}）`);
       ws.on('close', () => {
+        // 如果这个 id 已经被新连接接管，直接退出，不要误删
+        if (state.viewers.get(id) !== ws) {
+          console.log(`[signal] 观众 ${id} 旧连接关闭（已被新连接接管，忽略）`);
+          return;
+        }
         state.viewers.delete(id);
         const finish = () => {
-          state.grace.delete(dev);
+          const g = state.grace.get(dev);
+          if (g && g.id === id) state.grace.delete(dev);
           send(state.sender, { type: 'viewer-left', id });
           console.log(`[signal] 观众 ${id} 离开（剩 ${state.viewers.size}）`);
         };
         if (dev) {
-          console.log(`[signal] 观众 ${id} 信令断开，保留 20 秒等待重连`);
-          const timer = setTimeout(finish, 20000);
+          console.log(`[signal] 观众 ${id} 信令断开，保留 30 秒等待重连`);
+          const timer = setTimeout(finish, 30000);
           state.grace.set(dev, { id, timer });
         } else {
           finish();
@@ -636,6 +647,24 @@ function tailscaleInfo() {
   } catch (_) {}
   return out;
 }
+
+/* ---------------------------------------------------------------- 保活 */
+// 空闲的 WebSocket 会被隧道/运营商 NAT 静默回收，导致观众每隔几秒就断一次。
+// 每 10 秒 ping 一次，浏览器自动回 pong，顺带把 NAT 映射焐热。
+setInterval(() => {
+  const all = [];
+  if (state.sender) all.push(state.sender);
+  for (const v of state.viewers.values()) all.push(v);
+  for (const ws of all) {
+    if (!ws || ws.readyState !== 1) continue;
+    if (ws.isAlive === false) {
+      try { ws.terminate(); } catch (_) {}
+      continue;
+    }
+    ws.isAlive = false;
+    try { ws.ping(); } catch (_) {}
+  }
+}, 10000).unref();
 
 /* ---------------------------------------------------------------- main */
 

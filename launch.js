@@ -121,30 +121,67 @@ function detectTailscale() {
   const ts = 'C:\\Program Files\\Tailscale\\tailscale.exe';
   try { if (!fs.existsSync(ts)) return ''; } catch (_) { return ''; }
 
-  const run = (args, timeout) => String(spawnSync(ts, args, {
-    timeout, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
-  }).stdout || '');
+  // 同时抓 stdout 和 stderr，funnel 的提示都走 stderr
+  const run = (args, timeout) => {
+    const r = spawnSync(ts, args, { timeout, windowsHide: true, encoding: 'utf8' });
+    return String(r.stdout || '') + String(r.stderr || '');
+  };
 
   let name = '';
   try {
-    const j = JSON.parse(run(['status', '--json'], 6000));
+    const j = JSON.parse(run(['status', '--json'], 8000));
     name = (j.Self && j.Self.DNSName ? String(j.Self.DNSName) : '').replace(/\.$/, '');
   } catch (_) { return ''; }
   if (!name) return '';
 
   let on = false;
-  try { on = /Funnel on/i.test(run(['funnel', 'status'], 6000)); } catch (_) {}
+  try { on = /Funnel on/i.test(run(['funnel', 'status'], 8000)); } catch (_) {}
+
   if (!on) {
-    console.log('检测到 Tailscale，正在开启对外发布…');
-    try {
-      run(['funnel', '--bg', '8445'], 25000);
-      on = true;
-    } catch (_) {
-      console.log('（自动开启没成功，请看下方说明手动开一次）');
+    console.log('检测到 Tailscale（' + name + '），尝试开启对外发布…');
+    const out = run(['funnel', '--bg', '8445'], 30000);
+    on = /Funnel on/i.test(out) || /Available on the internet/i.test(out);
+
+    // 抓取「需要先在网页确认」的链接
+    const m = out.match(/https:\/\/login\.tailscale\.com\/f\/funnel\?[^\s"']+/);
+    if (!on && m) {
+      console.log('');
+      console.log('  ┌──────────────────────────────────────────────────────┐');
+      console.log('  │  还需要在网页上点两个开关，一次就好                    │');
+      console.log('  └──────────────────────────────────────────────────────┘');
+      console.log('');
+      console.log('  打开这个网址：');
+      console.log('');
+      console.log('    ' + m[0]);
+      console.log('');
+      console.log('  页面上会有两个开关，都打开：');
+      console.log('    1. 「Enable Funnel」  —— 允许这台机器对外发布');
+      console.log('    2. 「Enable HTTPS」   —— 自动签发证书');
+      console.log('');
+      console.log('  点完确认后，关掉本窗口，重新双击启动 PlainCast。');
+      console.log('');
+      return '';
+    }
+    if (!on) {
+      console.log('（自动开启失败，可能是网络问题，重启一次会再试）');
+      return '';
     }
   }
   return 'https://' + name;
 }
+
+// 验证固定域名在公网 DNS 上是否真的能解析
+function verifyDns(host) {
+  return new Promise((resolve) => {
+    const dns = require('dns');
+    const timer = setTimeout(() => resolve(false), 5000);
+    dns.lookup(host, (err, addr) => {
+      clearTimeout(timer);
+      resolve(!err && !!addr);
+    });
+  });
+}
+
 
 function startServer(env) {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
@@ -207,6 +244,18 @@ async function watchTunnel() {
     if (detected) {
       process.env.SH_PUBLIC_URL = detected;
       console.log('已自动识别 Tailscale 固定地址（无需配置）');
+      const host = detected.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+      const ok = await verifyDns(host);
+      if (!ok) {
+        console.log('');
+        console.log('  ⚠ 域名 ' + host + ' 在公网 DNS 上查不到。');
+        console.log('    说明 Funnel 还没真正生效。请打开：');
+        console.log('    https://login.tailscale.com/admin/machines');
+        console.log('    找到这台机器，确认 Funnel 和 HTTPS 两项都是开启状态。');
+        console.log('    如果那里也显示未开启，先双击启动一次，窗口里会打印');
+        console.log('    形如 login.tailscale.com/f/funnel?node=xxx 的确认链接。');
+        console.log('');
+      }
     }
   }
 

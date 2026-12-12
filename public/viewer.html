@@ -408,7 +408,7 @@
       if (pc && pc.connectionState !== 'connected' && !h264Mode && !hasFrames) {
         wsSend({ type: 'need-offer' });
       }
-    }, 12000);
+    }, 20000);
     try {
       await pc.setRemoteDescription(sdp);
       for (const c of pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {});

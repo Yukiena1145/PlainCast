@@ -391,7 +391,12 @@ function attachSignal(wss) {
         }
       });
     } else if (role === 'viewer') {
+      // 先清掉已经关闭的残留连接，避免幽灵占位
+      for (const [k, w] of state.viewers) {
+        if (!w || w.readyState === 2 || w.readyState === 3) state.viewers.delete(k);
+      }
       if (state.viewers.size >= viewers.max) {
+        console.log('[signal] 拒绝新观众：已满（' + state.viewers.size + '/' + viewers.max + '）');
         ws.close(4003, 'full');
         return;
       }
@@ -418,7 +423,11 @@ function attachSignal(wss) {
         senderOnline: !!state.sender,
         iceServers: mergedIceServers(),
       });
-      if (!resumed) {
+      if (resumed) {
+        // 告诉发送端：这台设备回来了。发送端会检查自己那条 PC 是否还活着，
+        // 活着就什么都不做，死了就重发 offer。
+        send(state.sender, { type: 'viewer-resumed', id });
+      } else {
         send(state.sender, { type: 'viewer-joined', id, mobile: !!ws.viewerMobile, ip: ws.viewerIp, relay: !!ws.viewerRelay });
       }
       console.log(`[signal] 观众 ${id} 加入（共 ${state.viewers.size}）`);
@@ -642,6 +651,9 @@ async function main() {
   // 公网 STUN：让异地两端能互相打洞，媒体不走隧道
   stunUrls.push('stun:stun.miwifi.com:3478');
   stunUrls.push('stun:stun.l.google.com:19302');
+  stunUrls.push('stun:stun1.l.google.com:19302');
+  stunUrls.push('stun:stun.qq.com:3478');
+  stunUrls.push('stun:stun.chat.bilibili.com:3478');
   for (const s of STUN) stunUrls.push(s);
   ICE_SERVERS = stunUrls.map((urls) => ({ urls }));
   if (lanIp) {

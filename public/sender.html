@@ -328,6 +328,22 @@
         render();
         break;
       }
+      case 'viewer-resumed': {
+        // 观众重连，服务端复用了同一个 id。检查旧连接是否还活着。
+        const p = peers.get(m.id);
+        const alive = p && p.pc && p.pc.connectionState === 'connected';
+        if (alive && !p.relay) {
+          log('观众 ' + m.id + ' 重连（连接仍有效，无需重建）');
+          break;
+        }
+        log('观众 ' + m.id + ' 重连（旧连接已失效，重新协商）');
+        ensureViewer(m.id);
+        if (!track) break;
+        if (p && p.relay) await switchToRelay(m.id, '重连后继续中继');
+        else await offerTo(m.id);
+        render();
+        break;
+      }
       case 'viewer-left': {
         const p = peers.get(m.id);
         if (p) { try { p.pc.close(); } catch (_) {} peers.delete(m.id); }
@@ -574,7 +590,7 @@
       if (pc.connectionState === 'failed') {
         log('观众 ' + id + ' 连接失败，重建直连');
         if (!p.reofferTries) p.reofferTries = 0;
-        if (p.reofferTries < 2) { p.reofferTries++; offerTo(id); }
+        if (p.reofferTries < 3) { p.reofferTries++; offerTo(id); }
       }
     };
 
@@ -582,9 +598,9 @@
     setTimeout(() => {
       if (peers.get(id) === p && p.pc === pc && pc.connectionState !== 'connected') {
         if (!p.reofferTries) p.reofferTries = 0;
-        if (p.reofferTries < 2) { p.reofferTries++; log('观众 ' + id + ' 超时，重新打洞'); offerTo(id); }
+        if (p.reofferTries < 3) { p.reofferTries++; log('观众 ' + id + ' 超时，重新打洞（第 ' + p.reofferTries + ' 次）'); offerTo(id); }
       }
-    }, 12000);
+    }, 20000);
 
     try {
       const offer = await pc.createOffer();

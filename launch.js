@@ -4,7 +4,7 @@
 //   2. 拿到公网网址后启动共享服务，二维码和「复制」按钮都指向它
 //   3. 通道断了自动重连，重连后重启服务
 
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const net = require('net');
@@ -99,6 +99,37 @@ async function openTunnel() {
   return viaServeo();
 }
 
+/* ---------------- Tailscale 自动检测 ---------------- */
+
+function detectTailscale() {
+  const ts = 'C:\\Program Files\\Tailscale\\tailscale.exe';
+  try { if (!fs.existsSync(ts)) return ''; } catch (_) { return ''; }
+
+  const run = (args, timeout) => String(spawnSync(ts, args, {
+    timeout, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+  }).stdout || '');
+
+  let name = '';
+  try {
+    const j = JSON.parse(run(['status', '--json'], 6000));
+    name = (j.Self && j.Self.DNSName ? String(j.Self.DNSName) : '').replace(/\.$/, '');
+  } catch (_) { return ''; }
+  if (!name) return '';
+
+  let on = false;
+  try { on = /Funnel on/i.test(run(['funnel', 'status'], 6000)); } catch (_) {}
+  if (!on) {
+    console.log('检测到 Tailscale，正在开启对外发布…');
+    try {
+      run(['funnel', '--bg', '8445'], 25000);
+      on = true;
+    } catch (_) {
+      console.log('（自动开启没成功，请看下方说明手动开一次）');
+    }
+  }
+  return 'https://' + name;
+}
+
 function startServer(env) {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
     cwd: ROOT, stdio: 'inherit', env: { ...process.env, ...env },
@@ -154,6 +185,15 @@ async function watchTunnel() {
     openConsoleOnce();
     process.exit(3);
   }
+  // 固定地址优先级：环境变量 > 自动检测到的 Tailscale
+  if (!process.env.SH_PUBLIC_URL) {
+    const detected = detectTailscale();
+    if (detected) {
+      process.env.SH_PUBLIC_URL = detected;
+      console.log('已自动识别 Tailscale 固定地址（无需配置）');
+    }
+  }
+
   // 已经配好固定公网地址（Tailscale Funnel）时，不再开隧道
   if (process.env.SH_PUBLIC_URL) {
     publicUrl = process.env.SH_PUBLIC_URL.trim();

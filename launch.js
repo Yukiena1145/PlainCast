@@ -22,6 +22,7 @@ let funnelEnableUrl = '';
 let tsAccount = '';
 let tsMachine = '';
 let tsDomain = '';
+let tsPending = false;
 
 function portBusy(port) {
   return new Promise((resolve) => {
@@ -176,6 +177,7 @@ function openUrl(url) {
 function printFunnelHelp(reason) {
   if (funnelHelpShown) return;
   funnelHelpShown = true;
+  tsPending = true;
 
   const ok = funnelEnableUrl ? openUrl(funnelEnableUrl) : false;
 
@@ -285,6 +287,8 @@ async function watchTunnel() {
     }
   }
 
+  if (tsPending) process.env.SH_TS_PENDING = '1';
+
   // 已经配好固定公网地址（Tailscale Funnel）时，不再开隧道
   if (process.env.SH_PUBLIC_URL) {
     publicUrl = process.env.SH_PUBLIC_URL.trim();
@@ -294,26 +298,38 @@ async function watchTunnel() {
     return;
   }
 
-  console.log('正在建立公网通道…');
-  for (let i = 0; i < 3 && !publicUrl; i++) {
-    publicUrl = await openTunnel();
-    if (!publicUrl) {
-      console.log('隧道没起来，重试 ' + (i + 1) + '/3…');
-      try { if (tunnel) tunnel.kill(); } catch (_) {}
-      tunnel = null;
-      await new Promise((r) => setTimeout(r, 3000));
+  // 检测到 Tailscale 但还没配好：不再退回 serveo，只跑本地并给出指引
+  if (process.env.SH_TS_PENDING === '1') {
+    console.log('先按本地模式启动。配好上面那两步后，重启本程序就会自动生效。');
+    console.log('');
+    startServer({});
+    setTimeout(openConsoleOnce, 1500);
+    return;
+  }
+
+  // 明示要求时才走 serveo（默认不启用）
+  if (process.env.SH_TUNNEL === 'serveo' || process.env.SH_TUNNEL === 'cf') {
+    console.log('正在建立公网通道…');
+    for (let i = 0; i < 3 && !publicUrl; i++) {
+      publicUrl = await openTunnel();
+      if (!publicUrl) {
+        console.log('隧道没起来，重试 ' + (i + 1) + '/3…');
+        try { if (tunnel) tunnel.kill(); } catch (_) {}
+        tunnel = null;
+        await new Promise((r) => setTimeout(r, 3000));
+      }
     }
+    if (publicUrl) console.log('公网通道已建立：' + publicUrl);
+    startServer(publicUrl ? { SH_PUBLIC_URL: publicUrl } : {});
+    setTimeout(openConsoleOnce, 1500);
+    watchTunnel();
+    return;
   }
 
-  if (publicUrl) {
-    console.log('公网通道已建立：' + publicUrl);
-  } else {
-    console.log('公网通道没起来，先按局域网模式运行');
-    try { if (tunnel) tunnel.kill(); } catch (_) {}
-    tunnel = null;
-  }
-
-  startServer(publicUrl ? { SH_PUBLIC_URL: publicUrl } : {});
+  // 既没有 Tailscale 也没指定隧道：只跑本地，并说明原因
+  console.log('没有可用的公网入口，先按本地模式启动。');
+  console.log('（想要固定公网地址：安装 Tailscale 并登录，重启本程序即可）');
+  console.log('');
+  startServer({});
   setTimeout(openConsoleOnce, 1500);
-  watchTunnel();
 })();

@@ -508,7 +508,11 @@ function printBanner(info, lanIp) {
   console.log('');
   console.log('  第 2 步  点「开始共享」，选「整个屏幕」，然后点「共享」');
   console.log('');
-  if (pub) {
+  if (process.env.SH_TS_PENDING === '1') {
+    console.log('  第 3 步  还不能发给对方 —— 公网发布还没配好。');
+    console.log('           照上面开头的提示，在网页上打开两个开关，');
+    console.log('           然后重启本程序，这里就会出现对外链接。');
+  } else if (pub) {
     console.log('  第 3 步  把下面这个链接发给对方（微信、QQ 都行）：');
     console.log('           ' + pub + '/#t=' + token);
   } else {

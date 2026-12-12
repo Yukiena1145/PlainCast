@@ -18,6 +18,7 @@ let publicUrl = '';
 let closing = false;
 let restarting = false;
 let opened = false;
+let funnelEnableUrl = '';
 
 function portBusy(port) {
   return new Promise((resolve) => {
@@ -144,26 +145,9 @@ function detectTailscale() {
 
     // 抓取「需要先在网页确认」的链接
     const m = out.match(/https:\/\/login\.tailscale\.com\/f\/funnel\?[^\s"']+/);
-    if (!on && m) {
-      console.log('');
-      console.log('  ┌──────────────────────────────────────────────────────┐');
-      console.log('  │  还需要在网页上点两个开关，一次就好                    │');
-      console.log('  └──────────────────────────────────────────────────────┘');
-      console.log('');
-      console.log('  打开这个网址：');
-      console.log('');
-      console.log('    ' + m[0]);
-      console.log('');
-      console.log('  页面上会有两个开关，都打开：');
-      console.log('    1. 「Enable Funnel」  —— 允许这台机器对外发布');
-      console.log('    2. 「Enable HTTPS」   —— 自动签发证书');
-      console.log('');
-      console.log('  点完确认后，关掉本窗口，重新双击启动 PlainCast。');
-      console.log('');
-      return '';
-    }
+    if (m) funnelEnableUrl = m[0];
     if (!on) {
-      console.log('（自动开启失败，可能是网络问题，重启一次会再试）');
+      printFunnelHelp('这台电脑的 Tailscale 还没开通对外发布。');
       return '';
     }
   }
@@ -171,6 +155,33 @@ function detectTailscale() {
 }
 
 // 验证固定域名在公网 DNS 上是否真的能解析
+function printFunnelHelp(reason) {
+  console.log('');
+  console.log('════════════════════════════════════════════════════════');
+  console.log('  还差一步：在网页上打开两个开关');
+  console.log('════════════════════════════════════════════════════════');
+  if (reason) console.log('  ' + reason);
+  console.log('');
+  if (funnelEnableUrl) {
+    console.log('  打开这个网址（复制整行到浏览器）：');
+    console.log('');
+    console.log('    ' + funnelEnableUrl);
+  } else {
+    console.log('  先执行这条命令，它会打印一个确认网址：');
+    console.log('');
+    console.log('    & "C:\\Program Files\\Tailscale\\tailscale.exe" funnel --bg 8445');
+  }
+  console.log('');
+  console.log('  页面上有两个开关，都打开：');
+  console.log('    1. Enable Funnel   —— 允许这台机器对外发布');
+  console.log('    2. Enable HTTPS    —— 自动签发证书');
+  console.log('');
+  console.log('  点完确认后，关掉本窗口，重新双击启动 PlainCast。');
+  console.log('  重启后这里会直接显示固定链接，不需要再配任何东西。');
+  console.log('════════════════════════════════════════════════════════');
+  console.log('');
+}
+
 function verifyDns(host) {
   return new Promise((resolve) => {
     const dns = require('dns');
@@ -247,14 +258,7 @@ async function watchTunnel() {
       const host = detected.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
       const ok = await verifyDns(host);
       if (!ok) {
-        console.log('');
-        console.log('  ⚠ 域名 ' + host + ' 在公网 DNS 上查不到。');
-        console.log('    说明 Funnel 还没真正生效。请打开：');
-        console.log('    https://login.tailscale.com/admin/machines');
-        console.log('    找到这台机器，确认 Funnel 和 HTTPS 两项都是开启状态。');
-        console.log('    如果那里也显示未开启，先双击启动一次，窗口里会打印');
-        console.log('    形如 login.tailscale.com/f/funnel?node=xxx 的确认链接。');
-        console.log('');
+        printFunnelHelp('域名 ' + host + ' 在公网 DNS 上查不到，Funnel 没真正生效。');
       }
     }
   }

@@ -101,7 +101,23 @@ async function openTunnel() {
 
 /* ---------------- Tailscale 自动检测 ---------------- */
 
+function ensureTailscaleService() {
+  try {
+    const q = spawnSync('sc.exe', ['qc', 'Tailscale'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const txt = String(q.stdout || '');
+    if (!/SERVICE_NAME/i.test(txt)) return;
+    if (!/AUTO_START/i.test(txt)) {
+      spawnSync('sc.exe', ['config', 'Tailscale', 'start=', 'auto'], { windowsHide: true, stdio: 'ignore' });
+      console.log('已把 Tailscale 设置为开机自动启动');
+    }
+    if (/STOPPED/i.test(txt)) {
+      spawnSync('sc.exe', ['start', 'Tailscale'], { windowsHide: true, stdio: 'ignore' });
+    }
+  } catch (_) {}
+}
+
 function detectTailscale() {
+  ensureTailscaleService();
   const ts = 'C:\\Program Files\\Tailscale\\tailscale.exe';
   try { if (!fs.existsSync(ts)) return ''; } catch (_) { return ''; }
 

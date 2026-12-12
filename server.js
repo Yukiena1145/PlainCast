@@ -480,6 +480,123 @@ function attachSignal(wss) {
   });
 }
 
+
+/* ---------------------------------------------------------------- 启动横幅 */
+
+function printBanner(info, lanIp) {
+  const line = '═'.repeat(64);
+  const dash = '─'.repeat(64);
+  const ts = tailscaleInfo();
+
+  const fixedUrl = PUBLIC_URL
+    ? PUBLIC_URL.replace(/\/+$/, '')
+    : (ts.installed && ts.name && ts.funnel ? 'https://' + ts.name : '');
+  const pub = fixedUrl || (info.publicUrl ? info.publicUrl.split('#')[0].replace(/\/+$/, '') : '');
+  const token = TOKEN;
+
+  console.log('');
+  console.log(line);
+  console.log('  PlainCast 已启动');
+  console.log(line);
+
+  // ---------- 用起来 ----------
+  console.log('');
+  console.log('【怎么用：三步】');
+  console.log('');
+  console.log('  第 1 步  在这台电脑上打开操作台（复制到浏览器）：');
+  console.log('           http://127.0.0.1:' + HTTP_PORT);
+  console.log('');
+  console.log('  第 2 步  点「开始共享」，选「整个屏幕」，然后点「共享」');
+  console.log('');
+  if (pub) {
+    console.log('  第 3 步  把下面这个链接发给对方（微信、QQ 都行）：');
+    console.log('           ' + pub + '/#t=' + token);
+  } else {
+    console.log('  第 3 步  把操作台上显示的链接或二维码发给对方');
+  }
+  console.log('');
+
+  // ---------- 注意事项 ----------
+  console.log(dash);
+  console.log('【注意事项】');
+  console.log('  · 这个黑窗口不要关，关了共享就停');
+  console.log('  · 共享时别把操作台标签页最小化，否则会掉帧');
+  console.log('  · 最多 ' + viewers.max + ' 人同时看，人多了自动降清晰度');
+  console.log('  · 访问码：' + token + '（每次启动都会变）');
+  console.log(dash);
+
+  // ---------- 固定地址状态 ----------
+  console.log('');
+  if (fixedUrl) {
+    console.log('【固定地址已生效】' + fixedUrl);
+    console.log('  这个链接永久不变，重启电脑、换网络都能用，对方也随时能打开。');
+    console.log('');
+    console.log('  想换地址：  setx SH_PUBLIC_URL "https://新地址"   然后重启本程序');
+    console.log('  想取消固定：setx SH_PUBLIC_URL ""                 重启后回到自动隧道');
+  } else {
+    // ---------- 引导配置 ----------
+    console.log(line);
+    console.log('  想要一个永久不变的链接？按下面做一次就行');
+    console.log('  （不做也能用，但每次重启链接会变，之前发出去的会失效）');
+    console.log(line);
+    console.log('');
+
+    if (!ts.installed) {
+      console.log('  第 1 步  下载并安装 Tailscale（免费，不用银行卡、不用域名）');
+      console.log('           网址：https://tailscale.com/download/windows');
+      console.log('           下载后双击，一路点下一步就行。');
+      console.log('');
+      console.log('  第 2 步  打开装好的 Tailscale，点「Log in」');
+      console.log('           浏览器会跳到一个全英文的登录页，不用怕，看这里：');
+      console.log('           · 页面上有 "Sign in with GitHub" 和 "Sign in with Google"');
+      console.log('           · 点任意一个，用你已有的账号登录（没有就现注册一个，免费）');
+      console.log('           · 登录完看到 "Success" 或直接关掉网页就行');
+      console.log('');
+      console.log('  第 3 步  关掉本窗口，重新双击启动 PlainCast');
+      console.log('           程序会自动检测，然后告诉你下一步。');
+    } else if (!ts.name) {
+      console.log('  Tailscale 已经装好了，但还没登录。');
+      console.log('');
+      console.log('  第 1 步  打开开始菜单，找到 Tailscale，点开它');
+      console.log('  第 2 步  点「Log in」');
+      console.log('           浏览器会跳到一个全英文页面，不用怕：');
+      console.log('           点 "Sign in with GitHub" 或 "Sign in with Google"，');
+      console.log('           用已有账号登录即可（免费，不用填银行卡）。');
+      console.log('  第 3 步  关掉本窗口，重新双击启动 PlainCast');
+    } else {
+      console.log('  Tailscale 已登录，你的专属域名：' + ts.name);
+      console.log('');
+      if (!ts.funnel) {
+        console.log('  第 1 步  开启对外发布（复制下面整行，粘到 PowerShell 回车）：');
+        console.log('           & "C:\\Program Files\\Tailscale\\tailscale.exe" funnel --bg 8445');
+        console.log('');
+        console.log('           如果提示 Funnel is not enabled，会给你一个网址，');
+        console.log('           形如 https://login.tailscale.com/f/funnel?node=xxxx');
+        console.log('           打开它，页面全英文，点绿色的确认按钮即可，然后重新执行上面那行。');
+      } else {
+        console.log('  第 1 步  Funnel 已开启 ✓');
+        console.log('');
+        console.log('  都配置好了。关掉本窗口，重新双击启动 PlainCast，');
+        console.log('  程序会自动使用这个固定地址，不需要任何手动设置。');
+      }
+    }
+    console.log('');
+    console.log(line);
+  }
+
+  // ---------- 备选方式 ----------
+  console.log('');
+  console.log('【其他链接】（上面那个打不开时再试）');
+  console.log('  局域网    ' + info.compatUrl);
+  if (info.compatUrl6) console.log('  IPv6      ' + info.compatUrl6);
+  console.log('  直连      ' + info.viewerUrl + '   （浏览器会提示证书，点「继续访问」）');
+  console.log('  本机自测  ' + info.localViewerUrl);
+  console.log('');
+  console.log('  本机地址  ' + (info.lanIps.join(', ') || '（无）'));
+  console.log('  本机 STUN ' + (lanIp ? 'stun:' + lanIp + ':' + STUN_PORT : '未启用'));
+  console.log('');
+}
+
 /* ---------------------------------------------------------------- tailscale */
 
 function tailscaleInfo() {
@@ -573,71 +690,7 @@ async function main() {
     console.error(`备用端口 ${COMPAT_PORT} 启动失败: ${e.message}（不影响主入口）`);
   });
 
-  console.log('');
-  console.log('  ┌──────────────────────────────────────────────┐');
-  console.log('  │  PlainCast 已启动                             │');
-  console.log('  └──────────────────────────────────────────────┘');
-  console.log('');
-  console.log(`  操作台（这台电脑打开）  http://127.0.0.1:${HTTP_PORT}`);
-  if (info.publicUrl) {
-    console.log(`  公网链接（发给任何人）  ${info.publicUrl}`);
-    console.log('     ↳ 对方第一次打开会看到一个英文提示页，点 Continue to Site 就行');
-  }
-  console.log(`  局域网链接              ${info.compatUrl}`);
-  if (info.compatUrl6) console.log(`  观看链接（IPv6）        ${info.compatUrl6}`);
-  console.log(`  直连入口（需接受证书）  ${info.viewerUrl}`);
-  console.log(`  本机自测                ${info.localViewerUrl}`);
-  console.log('');
-  console.log(`  局域网地址: ${info.lanIps.join(', ') || '（无）'}`);
-  console.log(`  本机 STUN: ${lanIp ? `stun:${lanIp}:${STUN_PORT}` : '未启用'}`);
-  console.log(`  访问码: ${TOKEN}    最多观众: ${MAX_VIEWERS}`);
-  console.log('');
-
-  if (PUBLIC_URL) {
-    console.log('════════════════════════════════════════════════════');
-    console.log('  固定地址已生效：' + PUBLIC_URL.replace(/\/+$/, ''));
-    console.log('  这个链接永久不变，重启电脑、换网络都能用。');
-    console.log('');
-    console.log('  想换地址：setx SH_PUBLIC_URL "新的地址"，然后重启本程序');
-    console.log('  想取消固定：setx SH_PUBLIC_URL ""，重启后回到自动隧道模式');
-    console.log('════════════════════════════════════════════════════');
-    console.log('');
-  }
-
-  if (!PUBLIC_URL) {
-    const t = tailscaleInfo();
-    console.log('');
-    console.log('════════════════════════════════════════════════════');
-    console.log('  想固定公网地址？做一次，以后链接永久不变（可不做）');
-    console.log('════════════════════════════════════════════════════');
-    if (!t.installed) {
-      console.log('  第 1 步  装 Tailscale（免费，不用银行卡、不用域名）');
-      console.log('           https://tailscale.com/download/windows');
-      console.log('           装完打开它，点 Log in，用 GitHub 或 Google 登录。');
-      console.log('           登录完重新打开本程序，这里会自动显示后续命令。');
-    } else if (!t.name) {
-      console.log('  Tailscale 已装好，但还没登录。');
-      console.log('  打开开始菜单里的 Tailscale，点 Log in，用 GitHub 或 Google 登录。');
-      console.log('  登录完重新打开本程序，这里会自动显示后续命令。');
-    } else {
-      console.log('  Tailscale 已登录，你的固定域名：' + t.name);
-      console.log('');
-      if (!t.funnel) {
-        console.log('  第 1 步  开启对外发布（复制整行执行）：');
-        console.log('           & "C:\\Program Files\\Tailscale\\tailscale.exe" funnel --bg 8445');
-        console.log('           第一次会提示没开启，打开它给出的链接点确认，再执行一次。');
-      } else {
-        console.log('  第 1 步  Funnel 已开启 ✓');
-      }
-      console.log('  第 2 步  让本程序用这个地址（复制整行执行）：');
-      console.log('           setx SH_PUBLIC_URL "https://' + t.name + '"');
-      console.log('  第 3 步  关掉本窗口，重新双击启动。');
-      console.log('           之后这里会显示固定地址，二维码也指向它，重启电脑都不变。');
-    }
-    console.log('════════════════════════════════════════════════════');
-  }
-
-
+  printBanner(info, lanIp);
 
 }
 

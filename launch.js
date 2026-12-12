@@ -19,6 +19,7 @@ let closing = false;
 let restarting = false;
 let opened = false;
 let funnelEnableUrl = '';
+let tsAccount = '';
 
 function portBusy(port) {
   return new Promise((resolve) => {
@@ -132,6 +133,10 @@ function detectTailscale() {
   try {
     const j = JSON.parse(run(['status', '--json'], 8000));
     name = (j.Self && j.Self.DNSName ? String(j.Self.DNSName) : '').replace(/\.$/, '');
+    try {
+      const uid = j.Self && j.Self.UserID;
+      if (uid && j.User && j.User[uid]) tsAccount = String(j.User[uid].LoginName || '');
+    } catch (_) {}
   } catch (_) { return ''; }
   if (!name) return '';
 
@@ -158,26 +163,42 @@ function detectTailscale() {
 function printFunnelHelp(reason) {
   console.log('');
   console.log('════════════════════════════════════════════════════════');
-  console.log('  还差一步：在网页上打开两个开关');
+  console.log('  还差一步：在 Tailscale 后台开通 Funnel');
   console.log('════════════════════════════════════════════════════════');
   if (reason) console.log('  ' + reason);
   console.log('');
-  if (funnelEnableUrl) {
-    console.log('  打开这个网址（复制整行到浏览器）：');
+
+  if (tsAccount) {
+    console.log('  这台电脑登录的 Tailscale 账号是：');
     console.log('');
-    console.log('    ' + funnelEnableUrl);
-  } else {
-    console.log('  先执行这条命令，它会打印一个确认网址：');
+    console.log('    ' + tsAccount);
     console.log('');
-    console.log('    & "C:\\Program Files\\Tailscale\\tailscale.exe" funnel --bg 8445');
+    console.log('  ⚠ 浏览器里打开后台时，必须用同一个账号登录。');
+    console.log('    账号不一致会报「Error 404 / node not found」。');
+    console.log('');
   }
+
+  console.log('  第 1 步  打开后台，确认能看到这台机器：');
+  console.log('           https://login.tailscale.com/admin/machines');
+  console.log('           如果列表里没有这台机器，说明浏览器登录的账号不对，');
+  console.log('           先退出，改用上面那个账号登录。');
   console.log('');
-  console.log('  页面上有两个开关，都打开：');
-  console.log('    1. Enable Funnel   —— 允许这台机器对外发布');
-  console.log('    2. Enable HTTPS    —— 自动签发证书');
+  console.log('  第 2 步  开启 Funnel：');
+  console.log('           https://login.tailscale.com/admin/settings/general');
+  console.log('           找到 Funnel 那一项，点「Manage」，');
+  console.log('           会打开策略文件编辑器，把下面这行加进去（放在最后一个 } 之前）：');
   console.log('');
-  console.log('  点完确认后，关掉本窗口，重新双击启动 PlainCast。');
-  console.log('  重启后这里会直接显示固定链接，不需要再配任何东西。');
+  console.log('             "nodeAttrs": [{ "target": ["*"], "attr": ["funnel"] }]');
+  console.log('');
+  console.log('           保存。');
+  console.log('');
+  console.log('  第 3 步  确认这两项也开着：');
+  console.log('           https://login.tailscale.com/admin/dns');
+  console.log('           · MagicDNS');
+  console.log('           · HTTPS Certificates');
+  console.log('');
+  console.log('  第 4 步  关掉本窗口，重新双击启动 PlainCast。');
+  console.log('           重启后这里会直接显示固定链接，不用再配任何东西。');
   console.log('════════════════════════════════════════════════════════');
   console.log('');
 }
